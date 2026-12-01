@@ -1,0 +1,264 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { pickFacesOf } from '../sim/wms/putaway';
+import { formatBayId } from '../sim/worldgen/address';
+import { HallRenderer, type ColorMode } from '../render/HallRenderer';
+import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
+import { useSelectionStore } from '../store/selectionStore';
+import { useSimStore } from '../store/simStore';
+import { useWorldIndex } from '../store/worldIndex';
+import { DockPopup } from './DockPopup';
+import { handoverIds } from './handovers';
+import { OfficePopup } from './OfficePopup';
+import { VehicleCard } from './VehicleCard';
+import { SubzoneCard } from './SubzoneCard';
+import './HallView.css';
+
+const NO_BAYS: string[] = [];
+
+export function HallView() {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<HallRenderer | null>(null);
+  const [colorMode, setColorMode] = useState<ColorMode>('fill'); // start w „Zapełnieniu” (prośba użytkownika 30.11)
+  const [showCells, setShowCells] = useState(false);
+  const [showLanes, setShowLanes] = useState(false);
+  const [showRoutes, setShowRoutes] = useState(false);
+
+  const layout = useSimStore((s) => s.world?.layout ?? null);
+  const vehicles = useSimStore((s) => s.vehicles);
+  const snapshot = useSimStore((s) => s.snapshot);
+  const receivedAt = useSimStore((s) => s.snapshotReceivedAt);
+  const index = useWorldIndex();
+  const selectedBayId = useSelectionStore((s) => s.selectedBayId);
+  const selectedVehicleId = useSelectionStore((s) => s.selectedVehicleId);
+  const focusRequest = useSelectionStore((s) => s.focusRequest);
+  const cameraRequest = useSelectionStore((s) => s.cameraRequest);
+  const panelTab = useSelectionStore((s) => s.panelTab);
+  const selectedSkuId = useSelectionStore((s) => s.selectedSkuId);
+  const movePalletId = useSelectionStore((s) => s.moveSourcePalletId);
+  const moving = movePalletId !== null;
+  const world = useSimStore((s) => s.world);
+
+  // Gniazda z wybranym towarem pokazujemy w zakładce Towar, a przy przenoszeniu palety –
+  // gniazda z tym samym towarem, żeby łatwo dołożyć ją obok reszty.
+  const moveSkuId = movePalletId ? (world?.pallets[movePalletId]?.skuId ?? null) : null;
+  const shownSkuId = moveSkuId ?? (panelTab === 'sku' ? selectedSkuId : null);
+  const skuBays = (shownSkuId && index?.bayIdsBySku.get(shownSkuId)) || NO_BAYS;
+
+  // Paleta z bufora czeka na rozlokowanie, a gracz wskazuje jej miejsce: gniazdo kompletacyjne
+  // towaru i propozycja WMS dostają obwódki (etap 10b).
+  const tasks = useSimStore((s) => s.tasks);
+  const putawayTask = movePalletId ? tasks.find((t) => t.type === 'putaway' && t.status === 'open' && t.palletId === movePalletId) : undefined;
+  const putawayPickKey = putawayTask && world && moveSkuId ? pickFacesOf(world, moveSkuId).map((l) => formatBayId(l)).join(',') : '';
+  const proposalLoc = putawayTask?.toLocationId && world ? world.locations[putawayTask.toLocationId] : undefined;
+  const proposalBayId = proposalLoc ? formatBayId(proposalLoc) : null;
+
+  // Renderer żyje tyle co komponent. Kolejność efektów ma znaczenie:
+  // ten musi być pierwszy, żeby kolejne miały już rendererRef.
+  useEffect(() => {
+    const renderer = new HallRenderer({
+      onBayClick: (bayId) => {
+        const sel = useSelectionStore.getState();
+        sel.closeDockPopup();
+        sel.closeOfficePopup();
+        // W trybie przenoszenia klik w puste miejsce nie gubi wybranej palety.
+        if (bayId || !sel.moveSourcePalletId) sel.selectBay(bayId);
+        sel.selectVehicle(null);
+      },
+      // Klik w wózek na planie: zaznaczenie, przybliżenie i kamera za nim (widok się nie oddala).
+      onVehicleClick: (id) => useSelectionStore.getState().followVehicle(id),
+      onVehicleDoubleClick: (id) => useSelectionStore.getState().followVehicle(id),
+      // TIR (dostawa albo trasa) – zakładka Plac, przewinięcie do jego karty (stamtąd link do Przyjęć/Wysyłek).
+      onTruckClick: (id) => useSelectionStore.getState().showTruckOnYard(id),
+      onSubzoneClick: (id) => useSelectionStore.getState().selectSubzone(id),
+      // Klik w dok: okienko z tym, co „Plac” ma dla tego doku (bez przełączania zakładki).
+      onDockClick: (id, x, y) => useSelectionStore.getState().openDockPopup(id, x, y),
+      // Klik w „Biuro i socjal”: okienko z kolejką dokumentów (to samo co zakładka „Biuro”).
+      onOfficeClick: (x, y) => useSelectionStore.getState().openOfficePopup(x, y),
+    });
+    rendererRef.current = renderer;
+    void renderer.mount(containerRef.current!);
+    return () => {
+      renderer.destroy();
+      rendererRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (layout) rendererRef.current?.setLayout(layout);
+  }, [layout]);
+
+  useEffect(() => {
+    rendererRef.current?.setColorMode(colorMode, index?.bayFill ?? {});
+  }, [colorMode, index]);
+
+  useEffect(() => {
+    rendererRef.current?.setSkuBays(skuBays);
+  }, [skuBays]);
+
+  useEffect(() => {
+    rendererRef.current?.setPutawayMarks(putawayPickKey ? [...new Set(putawayPickKey.split(','))] : [], proposalBayId);
+  }, [putawayPickKey, proposalBayId, layout]);
+
+  useEffect(() => {
+    rendererRef.current?.setEmptyPickBays(index?.emptyPickBays ?? [], index?.lowPickBays ?? []);
+  }, [index]);
+
+  // Zapchane P&D (etap 10d): na stanowisku przed podstrefą stoi komplet palet, a żaden kompletator
+  // nie jedzie po paletę z niego – kompletacja przed nim stoi. Czerwona obwódka na planie.
+  const jammedKey = useMemo(() => {
+    if (!world) return '';
+    // Stanowiska P&D liczone raz na halę (przeglądanie wszystkich lokacji co migawkę zacinało grę).
+    const pickingUp = new Set(tasks.flatMap((t) => (t.type === 'pick' && t.status === 'inProgress' && t.fromLocationId ? [t.fromLocationId] : [])));
+    const bays = new Set<string>();
+    for (const ids of handoverIds(world.layout, world.locations).values()) {
+      const locs = ids.map((id) => world.locations[id]).filter(Boolean);
+      if (locs.length === 0 || !locs.every((l) => l.palletIds.length > 0) || locs.some((l) => pickingUp.has(l.id))) continue;
+      for (const l of locs) bays.add(formatBayId(l));
+    }
+    return [...bays].sort().join(',');
+  }, [world, tasks]);
+  useEffect(() => {
+    rendererRef.current?.setJammedHandovers(jammedKey ? jammedKey.split(',') : []);
+  }, [jammedKey, layout]);
+
+  // Plac: TIR-y, ładunek na naczepach, zamknięte doki, zaznaczony TIR.
+  const appointments = useSimStore((s) => s.appointments);
+  const routes = useSimStore((s) => s.routes);
+  const closedDocks = useSimStore((s) => s.snapshot?.closedDocks);
+  const seed = useSimStore((s) => s.snapshot?.seed ?? 0);
+  const selectedAppointmentId = useSelectionStore((s) => s.selectedAppointmentId);
+  // Doki migają, gdy TIR czeka na decyzję gracza o dokumentach: dostawa sprawdzona bez zleconych PZ,
+  // trasa załadowana bez zleconych WZ (biuro ręcznie, etap 10a).
+  const manualPaperwork = useSimStore((s) => !!s.snapshot?.manual.paperwork);
+  const dockAlertKey = manualPaperwork
+    ? [
+        ...appointments.filter((a) => a.dockId && a.status === 'checked' && a.departAt === null && !a.paperwork).map((a) => a.dockId!),
+        ...routes.filter((r) => r.dockId && r.status === 'released' && r.loadDone && !r.paperwork).map((r) => r.dockId!),
+      ]
+        .sort()
+        .join(',')
+    : '';
+  useEffect(() => {
+    rendererRef.current?.setDockAlerts(dockAlertKey ? dockAlertKey.split(',') : []);
+  }, [dockAlertKey]);
+
+  useEffect(() => {
+    const trailerPallets: Record<string, number> = {};
+    for (const a of appointments) if (a.dockId) trailerPallets[a.dockId] = world?.locations[a.dockId]?.palletIds.length ?? 0;
+    for (const r of routes) if (r.dockId && r.status === 'released') trailerPallets[r.dockId] = world?.locations[r.dockId]?.palletIds.length ?? 0;
+    rendererRef.current?.setYardState({ appointments, routes, trailerPallets, closedDocks: closedDocks ?? [], selectedAppointmentId, seed });
+  }, [appointments, routes, world, closedDocks, selectedAppointmentId, seed]);
+
+  useEffect(() => {
+    rendererRef.current?.setSelection(selectedBayId);
+  }, [selectedBayId]);
+
+  useEffect(() => {
+    rendererRef.current?.setSelectedVehicle(selectedVehicleId);
+  }, [selectedVehicleId]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    rendererRef.current?.setVehicles(vehicles, {
+      displayTime: snapshot.displayTime,
+      receivedAt,
+      speed: snapshot.speed,
+      paused: snapshot.paused,
+    });
+  }, [vehicles, snapshot, receivedAt]);
+
+  useEffect(() => {
+    rendererRef.current?.setShowCells(showCells);
+  }, [showCells, layout]);
+
+  useEffect(() => {
+    rendererRef.current?.setShowLanes(showLanes);
+  }, [showLanes]);
+
+  useEffect(() => {
+    rendererRef.current?.setShowRoutes(showRoutes);
+  }, [showRoutes]);
+
+  useEffect(() => {
+    rendererRef.current?.setTraffic(snapshot?.traffic ?? null);
+  }, [snapshot]);
+
+  useEffect(() => {
+    if (focusRequest) rendererRef.current?.focus(focusRequest);
+  }, [focusRequest]);
+
+  useEffect(() => {
+    if (!cameraRequest) return;
+    if (cameraRequest.kind === 'fit') rendererRef.current?.fitToHall();
+    else rendererRef.current?.followVehicle(cameraRequest.vehicleId);
+  }, [cameraRequest]);
+
+  return (
+    <div className="hall-view">
+      <div ref={containerRef} className="hall-canvas" />
+      {!layout && <div className="hall-loading">Generowanie magazynu…</div>}
+
+      <div className="hall-toolbar">
+        <button type="button" onClick={() => useSelectionStore.getState().fitHall()} title="Wyśrodkuj widok i pokaż całą halę (kamera przestaje jechać za wózkiem)">
+          Pokaż całą halę
+        </button>
+        <div className="segmented" role="group" aria-label="Kolory planu">
+          <button type="button" className={colorMode === 'zones' ? 'is-active' : undefined} onClick={() => setColorMode('zones')}>
+            Strefy
+          </button>
+          <button type="button" className={colorMode === 'fill' ? 'is-active' : undefined} onClick={() => setColorMode('fill')}>
+            Zapełnienie
+          </button>
+        </div>
+        <button type="button" className={showLanes ? 'is-active' : undefined} onClick={() => setShowLanes((v) => !v)} title="Szare linie pasów jazdy">
+          Drogi
+        </button>
+        <button type="button" className={showRoutes ? 'is-active' : undefined} onClick={() => setShowRoutes((v) => !v)} title="Trasy wózków – to, co zostało im do przejechania">
+          Trasy
+        </button>
+        <button type="button" className={showCells ? 'is-active' : undefined} onClick={() => setShowCells((v) => !v)} title="Odcinki ruchu wózków: kto je zajmuje i na które ktoś czeka">
+          Odcinki
+        </button>
+        {moving && <span className="toolbar-hint">Kliknij gniazdo, potem lokację docelową w panelu</span>}
+      </div>
+
+      <ul className="hall-legend">
+        {Object.entries(ZONE_COLORS).filter(([zone]) => ZONE_NAMES[zone]).map(([zone, color]) => (
+          <li key={zone}>
+            <span className="swatch" style={{ background: color }} />
+            {ZONE_NAMES[zone]}
+          </li>
+        ))}
+        {showCells && (
+          <>
+            <li>
+              <span className="swatch" style={{ background: '#2fbf71' }} />
+              Odcinek zajęty
+            </li>
+            <li>
+              <span className="swatch" style={{ background: '#e5484d' }} />
+              Zajęty, ktoś na niego czeka
+            </li>
+            <li>
+              <span className="swatch" style={{ background: '#8a94a6' }} />
+              Odcinek wolny (kwadrat = kratka skrzyżowania)
+            </li>
+          </>
+        )}
+        {colorMode === 'fill' && <li className="hint">Im mocniejszy kolor, tym więcej palet w gnieździe</li>}
+        {skuBays.length > 0 && (
+          <li>
+            <span className="swatch" style={{ background: '#2fbf71' }} />
+            {moving ? 'Gniazda z tym samym towarem' : 'Gniazda z wybranym towarem'}
+          </li>
+        )}
+        <li className="hint">Kółko: zoom · przytrzymaj kółko: przesuń · klik: zaznacz · klik w wózek: kamera za nim</li>
+      </ul>
+
+      <DockPopup />
+      <OfficePopup />
+      <SubzoneCard />
+      <VehicleCard />
+    </div>
+  );
+}

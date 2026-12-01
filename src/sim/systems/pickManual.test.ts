@@ -1,0 +1,110 @@
+// Etap 10d – kompletacja w rękach gracza: podstrefy daje gracz, automat nie przerzuca,
+// kolejka: trasy „na początek”, dobrania, reszta według cut-off.
+
+import { describe, expect, it } from 'vitest';
+import type { ChangeTracker } from '../engine';
+import type { Route, Task, WorldState } from '../model/types';
+import { GAME_START_TIME } from '../time';
+import { setPickZone } from '../wms/pickZones';
+import { createInitialWorld } from '../worldgen/world';
+import { bumpRoutePick, comparePickTasks, noticeIdlePickers, orderPickTasks, updatePickZones } from './pickManual';
+
+function setup(): WorldState {
+  const world = createInitialWorld(7);
+  world.manual = { picking: true };
+  return world;
+}
+
+function route(world: WorldState, id: string, cutoff: number): Route {
+  const r = { id, name: id, waveId: 'W', dockId: null, cutoff, stopOrder: [], orderIds: [], status: 'released', departedAt: null } as Route;
+  world.routes[id] = r;
+  world.orders[`O-${id}`] = { id: `O-${id}`, routeId: id } as unknown as WorldState['orders'][string];
+  return r;
+}
+
+function pick(world: WorldState, id: string, routeId: string, extra: Partial<Task> = {}): Task {
+  const r = world.routes[routeId];
+  const t = {
+    id,
+    type: 'pick',
+    priority: -Math.floor(r.cutoff / 60),
+    orderId: `O-${routeId}`,
+    subzone: 'A2',
+    picks: [],
+    requires: { equipment: 'orderPicker' },
+    assignedTo: null,
+    createdAt: 0,
+    status: 'open',
+    ...extra,
+  } as Task;
+  world.tasks[id] = t;
+  return t;
+}
+
+function tracker(): { ch: ChangeTracker; notices: string[] } {
+  const notices: string[] = [];
+  const ch = { notice: (t: string) => notices.push(t), location: () => {} } as unknown as ChangeTracker;
+  return { ch, notices };
+}
+
+describe('kompletacja ręcznie', () => {
+  it('kolejka: „na początek”, potem dobrania, potem cut-off', () => {
+    const world = setup();
+    route(world, 'TR-1', 10 * 3600);
+    route(world, 'TR-2', 12 * 3600);
+    const early = pick(world, 'T-1', 'TR-1');
+    const late = pick(world, 'T-2', 'TR-2');
+    const topUp = pick(world, 'T-3', 'TR-2', { topUp: true });
+    const move = { ...early, id: 'T-9', type: 'move' } as Task;
+    const order = (ts: Task[]) => orderPickTasks(world, ts).map((t) => t.id);
+    expect(order([late, early, topUp, move])).toEqual(['T-9', 'T-3', 'T-1', 'T-2']);
+
+    world.time = GAME_START_TIME + 100;
+    expect(bumpRoutePick(world, 'TR-2')).toEqual({ ok: true });
+    expect(order([early, late, topUp])).toEqual(['T-3', 'T-2', 'T-1']);
+    // Bez flagi kolejność się nie zmienia (automat).
+    world.manual = {};
+    expect(order([late, early])).toEqual(['T-2', 'T-1']);
+    // Trasa „na początek” wyprzedza wcześniejszy cut-off.
+    expect(comparePickTasks(world, late, early)).toBeLessThan(0);
+  });
+
+  it('podstrefę daje gracz: najwyżej 3, „Odwołaj” zdejmuje', () => {
+    const world = setup();
+    for (const id of ['KP-01', 'KP-02', 'KP-03']) expect(setPickZone(world, id, 'A1')).toEqual({ ok: true });
+    expect(setPickZone(world, 'KP-04', 'A1').ok).toBe(false);
+    expect(setPickZone(world, 'KP-01', null)).toEqual({ ok: true });
+    expect(world.equipment['KP-01'].pickZone).toBeNull();
+    expect(setPickZone(world, 'KP-04', 'A1')).toEqual({ ok: true });
+  });
+
+  it('automat nie daje podstref – także na starcie gry', () => {
+    const world = setup();
+    route(world, 'TR-1', 10 * 3600);
+    pick(world, 'T-1', 'TR-1', { subzone: 'B2' });
+    world.time = GAME_START_TIME;
+    updatePickZones(world, 10);
+    expect(Object.values(world.equipment).some((e) => e.pickZone)).toBe(false);
+
+    world.time = GAME_START_TIME + 600;
+    updatePickZones(world, 10);
+    expect(Object.values(world.equipment).some((e) => e.pickZone)).toBe(false);
+  });
+
+  it('brak pracy w podstrefie – jeden komunikat', () => {
+    const world = setup();
+    route(world, 'TR-1', 10 * 3600);
+    world.time = GAME_START_TIME + 600;
+    setPickZone(world, 'KP-01', 'A3');
+    const { ch, notices } = tracker();
+    noticeIdlePickers(world, ch, new Map());
+    const told = new Map<string, string>();
+    noticeIdlePickers(world, ch, told);
+    noticeIdlePickers(world, ch, told);
+    expect(notices.filter((n) => n.startsWith('KP-01')).length).toBe(2); // pierwszy przebieg z własną mapą + jeden z told
+    // Praca w podstrefie – komunikat znika, a po jej końcu wraca.
+    pick(world, 'T-1', 'TR-1', { subzone: 'A3' });
+    noticeIdlePickers(world, ch, told);
+    expect(told.has('KP-01')).toBe(false);
+  });
+});

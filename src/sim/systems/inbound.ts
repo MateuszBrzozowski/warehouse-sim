@@ -1,0 +1,390 @@
+// Przyjęcie towaru po dobiciu TIR-a do rampy: czekanie na paleciak (każdy paleciak pracuje
+// przy jednym TIR-ze, aż opróżni naczepę) → rozładunek paleciakiem na bufor
+// → kontrola na stanowisku przy doku → rozlokowanie reach truckiem do rezerwy → dokumenty PZ.
+// Plan dostaw na dobę też powstaje tutaj. Przyjazd, przydział doku i odjazd obsługuje plac
+// (systems/yard.ts).
+//
+// Każdy krok WMS tworzy jako zadanie albo zmianę statusu awizacji. Kolejność podsystemów
+// w workerze: plac → przyjęcia (tworzą zadania) → demo → wózki (wykonują).
+
+import { manned, manualSeconds, operatorOf } from './staff';
+import type { ChangeTracker, System } from '../engine';
+import { bookInbound } from '../economy/ledger';
+import type { Equipment, Id, InboundAppointment, Location, Pallet, WorldState } from '../model/types';
+import type { Rng } from '../rng';
+import { addDays, dateAt, readClock, SECONDS_PER_DAY } from '../time';
+import { generateDayAppointments, DEFAULT_INBOUND_CONFIG, MAX_TRUCKS_PER_HOUR, type InboundConfig } from '../worldgen/appointments';
+import { cartonsPerPallet, palletHeightFor, palletWeightFor } from '../worldgen/skus';
+import { makeSscc } from '../worldgen/sscc';
+import { choosePutawayLocation } from '../wms/putaway';
+import { doesTask } from '../wms/roles';
+import { releasePutawayTrucks } from './putawayManual';
+import { cancelTask, createMoveTask, palletInTask } from './tasks';
+import type { CommandResult } from './yard';
+
+/** Kontrola jednej palety: skan SSCC, porównanie z awizem, data ważności, etykieta. */
+export const CHECK_SECONDS = 45;
+/** Dokumenty PZ i podpis kierowcy, zanim TIR zwolni dok. */
+export const PAPERWORK_SECONDS = 10 * 60;
+
+export function createInboundSystem(config: InboundConfig = DEFAULT_INBOUND_CONFIG): System {
+  const warnedNoPlace = new Set<Id>();
+
+  return (world, ctx) => {
+    planDay(world, ctx.rng, config);
+    noticeGateOpening(world, ctx.changes);
+    releasePalletTrucks(world);
+    releasePutawayTrucks(world, ctx.changes);
+    assignPalletTrucks(world);
+    cancelOrphanUnloads(world, ctx.changes);
+
+    const list = Object.values(world.appointments).sort((a, b) => a.eta - b.eta || (a.id < b.id ? -1 : 1));
+    for (const a of list) {
+      if (a.status === 'unloading') {
+        if (palletTrucksOf(world, a.id).length > 0) createUnloadTasks(world, a, ctx.changes);
+        if (a.unloadedAt == null && a.palletIds.length > 0 && a.dockId && world.locations[a.dockId]?.palletIds.length === 0) a.unloadedAt = world.time;
+        runCheck(world, a, ctx.changes);
+        const done = a.palletIds.every((id) => world.pallets[id]?.status !== 'inbound');
+        if (done) {
+          a.status = 'checked';
+          a.checkedAt = world.time;
+          // Biuro ręcznie (etap 10a): TIR czeka na dokumenty PZ, aż gracz je zleci (systems/paperwork.ts).
+          a.departAt = world.manual?.paperwork ? null : world.time + PAPERWORK_SECONDS;
+          bookInbound(world, a.palletIds.length);
+          releaseCheckers(world, a.id);
+          if (world.manual?.paperwork) ctx.changes.notice(`Dostawa ${a.id} (dok ${a.dockId}) sprawdzona – czeka na dokumenty PZ.`);
+        }
+      }
+      if (a.status === 'unloading' || a.status === 'checked' || a.status === 'closed') createPutawayTasks(world, a, ctx.changes, warnedNoPlace);
+    }
+  };
+}
+
+/** O otwarciu przyjęć: ile TIR-ów czekało za bramą (zjeżdżają po kolei – poranny szczyt). */
+function noticeGateOpening(world: WorldState, changes: ChangeTracker): void {
+  let waiting = 0;
+  for (const a of Object.values(world.appointments)) if (a.heldUntilOpen === world.time) waiting++;
+  if (waiting === 0) return;
+  const c = readClock(world.time);
+  changes.notice(
+    `Przyjęcia otwarte (${String(c.hours).padStart(2, '0')}:${String(c.minutes).padStart(2, '0')}) – za bramą czekało ${waiting} TIR-ów dostaw, zjeżdżają po kolei na portiernię.`,
+  );
+}
+
+/** Plan dostaw na bieżący dzień gry, raz na dobę (na starcie gry i po północy). */
+function planDay(world: WorldState, rng: Rng, config: InboundConfig): void {
+  const day = readClock(world.time).day;
+  if (world.inboundPlannedDay >= day) return;
+  const dayStart = (day - 1) * SECONDS_PER_DAY;
+  // Zmiana okien przyjęć od gracza wchodzi od nowego dnia.
+  if (world.inboundWindowsNext) {
+    world.inboundWindows = world.inboundWindowsNext;
+    world.inboundWindowsNext = undefined;
+  }
+  for (const a of generateDayAppointments(rng, world, dayStart, world.time, config, world.inboundWindows)) world.appointments[a.id] = a;
+  world.inboundPlannedDay = day;
+}
+
+/** Gracz zmienia okna przyjęć (ile TIR-ów na godzinę) – od następnego dnia, bo dostawcy już się zapisali. */
+export function setInboundWindows(world: WorldState, windows: number[]): CommandResult {
+  if (windows.length !== 24 || windows.some((n) => !Number.isInteger(n) || n < 0 || n > MAX_TRUCKS_PER_HOUR)) {
+    return { ok: false, reason: `Okna przyjęć: 24 godziny, w każdej od 0 do ${MAX_TRUCKS_PER_HOUR} TIR-ów.` };
+  }
+  world.inboundWindowsNext = [...windows];
+  return { ok: true };
+}
+
+/** TIR staje na doku: na naczepie pojawiają się palety z awiza (nowe SSCC, świeże partie). */
+export function dockTruck(world: WorldState, a: InboundAppointment, trailer: Location, rng: Rng, changes: ChangeTracker): void {
+  a.status = 'atDock';
+  a.dockId = trailer.id;
+  a.dockedAt = world.time;
+  a.unloadHeld = false;
+  const today = dateAt(world.time);
+  for (const line of a.expected) {
+    const sku = world.skus[line.skuId];
+    if (!sku) continue;
+    const cartons = cartonsPerPallet(sku);
+    const bestBefore = addDays(today, Math.round(sku.shelfLifeDays * (0.9 + 0.1 * rng.next())));
+    const batch = `L${today.slice(2).replaceAll('-', '')}${rng.int(1, 9)}`;
+    for (let i = 0; i < line.pallets; i++) {
+      const pallet: Pallet = {
+        id: makeSscc(world.nextSsccNo++),
+        skuId: sku.id,
+        lines: [{ skuId: sku.id, cartons, batch, bestBefore }],
+        heightCm: palletHeightFor(sku, cartons),
+        weightKg: palletWeightFor(sku, cartons),
+        status: 'inbound',
+        locationId: trailer.id,
+        carriedBy: null,
+      };
+      world.pallets[pallet.id] = pallet;
+      trailer.palletIds.push(pallet.id);
+      a.palletIds.push(pallet.id);
+      changes.pallet(pallet.id);
+    }
+  }
+  changes.location(trailer.id);
+}
+
+// --- paleciaki przy TIR-ach ---
+
+/** Paleciaki przypisane do TIR-a, po kolei. */
+export function palletTrucksOf(world: WorldState, appointmentId: Id): Equipment[] {
+  return Object.values(world.equipment)
+    .filter((e) => e.type === 'palletTruck' && e.assignedAppointmentId === appointmentId)
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** Czy TIR stoi przy rampie i ma jeszcze palety na naczepie. */
+function hasPalletsOnTrailer(world: WorldState, a: InboundAppointment): boolean {
+  if (a.status !== 'atDock' && a.status !== 'unloading') return false;
+  return (a.dockId ? world.locations[a.dockId]?.palletIds.length : 0) > 0;
+}
+
+/** Paleciak wraca do puli, gdy jego TIR ma pustą naczepę, odjechał albo rozładunek wstrzymano. */
+function releasePalletTrucks(world: WorldState): void {
+  for (const eq of Object.values(world.equipment)) {
+    if (!eq.assignedAppointmentId) continue;
+    const a = world.appointments[eq.assignedAppointmentId];
+    if (!a || a.unloadHeld || !hasPalletsOnTrailer(world, a)) eq.assignedAppointmentId = null;
+  }
+}
+
+/**
+ * Automat: wolny paleciak dostaje TIR-a, który najdłużej czeka przy rampie bez paleciaka.
+ * Paleciak przypięty do załadunku trasy nie jest wolny – zostaje przy swoim TIR-ze (gracz może go przestawić).
+ */
+function assignPalletTrucks(world: WorldState): void {
+  // Paleciak, z którego zszedł człowiek (koniec zmiany bez zmiennika), oddaje TIR-a innemu.
+  for (const e of Object.values(world.equipment)) {
+    if (e.type === 'palletTruck' && e.assignedAppointmentId && !e.taskId && !manned(world, e)) e.assignedAppointmentId = null;
+  }
+  if (world.manual?.palletTrucks) return; // paleciak dostaje TIR-a tylko na polecenie gracza
+  const free = Object.values(world.equipment)
+    .filter((e) => e.type === 'palletTruck' && !e.assignedAppointmentId && !e.assignedRouteId && !e.checkingAppointmentId && doesTask(e, 'unload') && manned(world, e))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (free.length === 0) return;
+  const waiting = Object.values(world.appointments)
+    .filter((a) => !a.unloadHeld && hasPalletsOnTrailer(world, a) && palletTrucksOf(world, a.id).length === 0)
+    .sort((a, b) => (a.dockedAt ?? 0) - (b.dockedAt ?? 0) || (a.id < b.id ? -1 : 1));
+  for (const a of waiting) {
+    const eq = free.shift();
+    if (!eq) return;
+    attachPalletTruck(a, eq);
+  }
+}
+
+function attachPalletTruck(a: InboundAppointment, eq: Equipment): void {
+  eq.assignedAppointmentId = a.id;
+  if (a.status === 'atDock') a.status = 'unloading';
+}
+
+// --- komendy gracza ---
+
+function atRamp(world: WorldState, appointmentId: Id): InboundAppointment | CommandResult {
+  const a = world.appointments[appointmentId];
+  if (!a) return { ok: false, reason: 'Nie ma takiej awizacji.' };
+  if (a.status !== 'atDock' && a.status !== 'unloading') return { ok: false, reason: `TIR ${a.id} nie stoi przy rampie.` };
+  return a;
+}
+
+/**
+ * „Rozładuj teraz”: gracz stawia paleciak przy TIR-ze – także zabierając go innemu
+ * (wózek dowiezie paletę, którą właśnie wiezie). Zdejmuje wstrzymanie.
+ */
+export function startUnload(world: WorldState, appointmentId: Id, vehicleId: Id): CommandResult {
+  const a = atRamp(world, appointmentId);
+  if ('ok' in a) return a;
+  const eq = world.equipment[vehicleId];
+  if (!eq) return { ok: false, reason: 'Nie ma takiego wózka.' };
+  if (eq.type !== 'palletTruck') return { ok: false, reason: `${eq.id} to nie paleciak.` };
+  if (!doesTask(eq, 'unload')) {
+    // Polecenie gracza w trybie ręcznym jest ważniejsze od roli z karty floty.
+    if (!world.manual?.palletTrucks) return { ok: false, reason: `${eq.id} nie robi rozładunku – zmień jego role w karcie floty.` };
+    eq.roles = [...(eq.roles ?? []), 'unload'];
+  }
+  if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
+  if (!hasPalletsOnTrailer(world, a)) return { ok: false, reason: `Naczepa TIR-a ${a.id} jest już pusta.` };
+  a.unloadHeld = false;
+  // Zabrany z załadunku: dowiezie paletę, którą wiezie, a trasa dostanie innego paleciaka od automatu.
+  eq.assignedRouteId = null;
+  stopChecking(eq);
+  attachPalletTruck(a, eq);
+  return { ok: true };
+}
+
+/** „Wstrzymaj”: TIR stoi przy rampie bez rozładunku; paleciaki wracają do puli. */
+export function holdUnload(world: WorldState, appointmentId: Id): CommandResult {
+  const a = atRamp(world, appointmentId);
+  if ('ok' in a) return a;
+  a.unloadHeld = true;
+  for (const eq of palletTrucksOf(world, a.id)) eq.assignedAppointmentId = null;
+  return { ok: true };
+}
+
+/** „Wznów”: automat da TIR-owi paleciak, gdy któryś będzie wolny. */
+export function resumeUnload(world: WorldState, appointmentId: Id): CommandResult {
+  const a = atRamp(world, appointmentId);
+  if ('ok' in a) return a;
+  a.unloadHeld = false;
+  return { ok: true };
+}
+
+/** Zadania rozładunku TIR-a bez paleciaka, których nikt jeszcze nie zaczął, znikają (zwalniają bufor). */
+function cancelOrphanUnloads(world: WorldState, changes: ChangeTracker): void {
+  for (const t of Object.values(world.tasks)) {
+    if (t.type !== 'unload' || t.status !== 'open' || !t.appointmentId) continue;
+    if (palletTrucksOf(world, t.appointmentId).length === 0) cancelTask(world, t, changes);
+  }
+}
+
+// Miejsca w buforze przy danym doku, od strony alei głównej (największe x) – stamtąd
+// reach truck ma najbliżej. Lokacje są stałe, więc liczymy raz.
+const bufferCache = new WeakMap<Record<Id, Location>, Map<number, Location[]>>();
+export function bufferSpots(world: WorldState, dockNumber: number): Location[] {
+  let byDock = bufferCache.get(world.locations);
+  if (!byDock) {
+    byDock = new Map();
+    for (const l of Object.values(world.locations)) {
+      if (l.type !== 'buffer') continue;
+      if (!byDock.has(l.aisle)) byDock.set(l.aisle, []);
+      byDock.get(l.aisle)!.push(l);
+    }
+    for (const list of byDock.values()) list.sort((p, q) => q.x - p.x || (p.id < q.id ? -1 : 1));
+    bufferCache.set(world.locations, byDock);
+  }
+  return byDock.get(dockNumber) ?? [];
+}
+
+/** Rozładunek: każda paleta na naczepie bez zadania dostaje zadanie dla paleciaka do wolnego miejsca w buforze. */
+function createUnloadTasks(world: WorldState, a: InboundAppointment, changes: ChangeTracker): void {
+  const trailer = a.dockId ? world.locations[a.dockId] : undefined;
+  if (!trailer) return;
+  const spots = bufferSpots(world, trailer.aisle).filter((l) => l.palletIds.length === 0 && !l.reservedByTaskId && !l.blocked);
+  for (const palletId of trailer.palletIds) {
+    if (palletInTask(world, palletId)) continue;
+    const spot = spots.shift();
+    if (!spot) return; // bufor pełny – reszta czeka na naczepie
+    createMoveTask(world, palletId, spot.id, changes, { type: 'unload', priority: 2, equipment: 'palletTruck', appointmentId: a.id });
+  }
+}
+
+/**
+ * Czy kontrolujący może wziąć następną paletę (etap 10a): człowiek w pracy (nie na przerwie),
+ * paleciak bez zadania – bieżącą paletę najpierw dowiezie.
+ */
+function checkerReady(world: WorldState, e: Equipment): boolean {
+  if (e.taskId || !manned(world, e)) return false;
+  return !world.crewRequired || operatorOf(world, e)?.state === 'onDuty';
+}
+
+/**
+ * Kontrola ręczna: każdy paleciak wskazany przez gracza sprawdza swoją paletę – dwóch
+ * kontrolujących to dwie palety naraz. Tempo zależy od człowieka.
+ */
+function runManualCheck(world: WorldState, a: InboundAppointment, changes: ChangeTracker): void {
+  const checkers = Object.values(world.equipment)
+    .filter((e) => e.checkingAppointmentId === a.id)
+    .sort((x, y) => (x.id < y.id ? -1 : 1));
+  for (const e of checkers) {
+    if (!e.checkPalletId || e.checkDoneAt == null || world.time < e.checkDoneAt) continue;
+    const done = world.pallets[e.checkPalletId];
+    if (done && done.status === 'inbound') {
+      done.status = 'checked';
+      changes.pallet(done.id);
+    }
+    e.checkPalletId = null;
+    e.checkDoneAt = null;
+  }
+  const busy = new Set(checkers.flatMap((e) => (e.checkPalletId ? [e.checkPalletId] : [])));
+  const waiting = a.palletIds
+    .map((id) => world.pallets[id])
+    .filter((p) => p && p.status === 'inbound' && !busy.has(p.id) && p.locationId && world.locations[p.locationId]?.type === 'buffer');
+  for (const e of checkers) {
+    if (e.checkPalletId || !checkerReady(world, e)) continue;
+    const next = waiting.shift();
+    if (!next) return;
+    e.checkPalletId = next.id;
+    e.checkDoneAt = world.time + manualSeconds(world, e, CHECK_SECONDS);
+  }
+}
+
+/** Paleciak przestaje kontrolować (inne polecenie gracza albo koniec kontroli) – niedokończona paleta wraca do kolejki. */
+export function stopChecking(e: Equipment): void {
+  e.checkingAppointmentId = null;
+  e.checkPalletId = null;
+  e.checkDoneAt = null;
+}
+
+/** Kontrola skończona: paleciaki kontrolujące dostawę wracają do puli (komunikat daje outbound – noticeFreedPalletTrucks). */
+function releaseCheckers(world: WorldState, appointmentId: Id): void {
+  for (const e of Object.values(world.equipment)) if (e.checkingAppointmentId === appointmentId) stopChecking(e);
+}
+
+/**
+ * „Kontroluj”: operator wskazanego paleciaka sprawdza palety dostawy w buforze (jedna naraz).
+ * Może zacząć w trakcie rozładunku – wtedy rozładowuje inny paleciak.
+ */
+export function startCheck(world: WorldState, appointmentId: Id, vehicleId: Id): CommandResult {
+  const a = world.appointments[appointmentId];
+  if (!a) return { ok: false, reason: 'Nie ma takiej awizacji.' };
+  if (a.status !== 'atDock' && a.status !== 'unloading') return { ok: false, reason: `Dostawa ${a.id} nie czeka na kontrolę.` };
+  const eq = world.equipment[vehicleId];
+  if (!eq || eq.type !== 'palletTruck') return { ok: false, reason: 'Kontrolę robi operator paleciaka – wskaż paleciak.' };
+  if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
+  eq.assignedAppointmentId = null;
+  eq.assignedRouteId = null;
+  if (eq.checkingAppointmentId !== a.id) stopChecking(eq);
+  eq.checkingAppointmentId = a.id;
+  if (a.status === 'atDock') a.status = 'unloading';
+  return { ok: true };
+}
+
+/** Kontrola: jedna paleta naraz na stanowisku przy doku, w kolejności z awiza. */
+function runCheck(world: WorldState, a: InboundAppointment, changes: ChangeTracker): void {
+  if (world.manual?.check) {
+    runManualCheck(world, a, changes);
+    return;
+  }
+  if (a.checkingPalletId) {
+    if (a.checkDoneAt === null || world.time < a.checkDoneAt) return;
+    const done = world.pallets[a.checkingPalletId];
+    if (done) {
+      done.status = 'checked';
+      changes.pallet(done.id);
+    }
+    a.checkingPalletId = null;
+    a.checkDoneAt = null;
+  }
+  const next = a.palletIds
+    .map((id) => world.pallets[id])
+    .find((p) => p && p.status === 'inbound' && p.locationId && world.locations[p.locationId]?.type === 'buffer');
+  if (!next) return;
+  a.checkingPalletId = next.id;
+  a.checkDoneAt = world.time + CHECK_SECONDS;
+}
+
+/** Rozlokowanie: sprawdzona paleta w buforze dostaje zadanie dla reach trucka do lokacji wskazanej przez WMS. */
+function createPutawayTasks(world: WorldState, a: InboundAppointment, changes: ChangeTracker, warned: Set<Id>): void {
+  let previews: Set<Id> | null = null;
+  for (const id of a.palletIds) {
+    const p = world.pallets[id];
+    if (!p || p.status !== 'checked' || !p.locationId || palletInTask(world, id)) continue;
+    if (world.locations[p.locationId]?.type !== 'buffer') continue;
+    // Podglądy innych palet nie są rezerwacją – pomijamy je, żeby każda paleta miała swoje miejsce.
+    previews ??= new Set(Object.values(world.tasks).flatMap((t) => (t.type === 'putaway' && t.status === 'open' && t.toLocationId ? [t.toLocationId] : [])));
+    const target = choosePutawayLocation(world, p, undefined, previews);
+    if (!target) {
+      if (!warned.has(id)) {
+        warned.add(id);
+        const name = p.skuId ? world.skus[p.skuId]?.name : id;
+        changes.notice(`Brak wolnego miejsca w rezerwie dla palety ${name} – czeka w buforze ${p.locationId}.`);
+      }
+      continue;
+    }
+    // Cel to podgląd: WMS wskaże i zarezerwuje miejsce, gdy reach truck weźmie paletę (vehicles.ts).
+    createMoveTask(world, id, target.id, changes, { type: 'putaway', priority: 1, putawayOf: a.id, noReserve: true });
+    previews.add(target.id);
+  }
+}

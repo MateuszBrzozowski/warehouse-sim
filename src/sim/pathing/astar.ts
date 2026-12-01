@@ -1,0 +1,102 @@
+// A* po grafie alei. Koszt = czas przejazdu (długość / prędkość pasa),
+// więc wózek woli dłuższy objazd aleją główną niż wleczenie się wąską aleją.
+
+import type { Graph } from './graph';
+
+/** Kopiec binarny na parach (priorytet, węzeł). */
+class MinHeap {
+  private items: [number, number][] = [];
+
+  get size(): number {
+    return this.items.length;
+  }
+
+  push(priority: number, value: number): void {
+    const a = this.items;
+    a.push([priority, value]);
+    let i = a.length - 1;
+    while (i > 0) {
+      const parent = (i - 1) >> 1;
+      if (a[parent][0] <= a[i][0]) break;
+      [a[parent], a[i]] = [a[i], a[parent]];
+      i = parent;
+    }
+  }
+
+  pop(): number {
+    const a = this.items;
+    const top = a[0][1];
+    const last = a.pop()!;
+    if (a.length > 0) {
+      a[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1;
+        const r = l + 1;
+        let m = i;
+        if (l < a.length && a[l][0] < a[m][0]) m = l;
+        if (r < a.length && a[r][0] < a[m][0]) m = r;
+        if (m === i) break;
+        [a[m], a[i]] = [a[i], a[m]];
+        i = m;
+      }
+    }
+    return top;
+  }
+}
+
+/**
+ * Przelot przez cudzą wąską aleję liczymy drożej, niż trwa naprawdę: wózek wjeżdża do alei,
+ * gdy ma w niej pracę (trasa w niej się zaczyna albo kończy), ale nie używa jej jako skrótu –
+ * przelot przez aleję robi korki.
+ */
+export const AISLE_ROUTE_PENALTY = 2.5;
+
+/**
+ * Najszybsza trasa jako lista id węzłów (z początkiem i końcem) albo null, gdy nie ma dojazdu.
+ * `avoid(a, b)` = krawędź a → b wyłączona (objazd zajętego odcinka).
+ */
+export function findPath(graph: Graph, from: number, to: number, avoid?: (a: number, b: number) => boolean): number[] | null {
+  if (from === to) return [from];
+  const own = new Set([...graph.adjacency[from], ...graph.adjacency[to]].map((e) => e.aisleKey).filter(Boolean));
+  const penalty = (key: string | undefined) => (key && !own.has(key) ? AISLE_ROUTE_PENALTY : 1);
+  const target = graph.nodes[to];
+  const h = (id: number) => {
+    const n = graph.nodes[id];
+    return Math.hypot(n.x - target.x, n.y - target.y) / graph.maxSpeedMps;
+  };
+
+  const cost = new Map<number, number>([[from, 0]]);
+  const cameFrom = new Map<number, number>();
+  const closed = new Set<number>();
+  const open = new MinHeap();
+  open.push(h(from), from);
+
+  while (open.size > 0) {
+    const current = open.pop();
+    if (current === to) {
+      const path = [to];
+      let n = to;
+      while (cameFrom.has(n)) {
+        n = cameFrom.get(n)!;
+        path.push(n);
+      }
+      return path.reverse();
+    }
+    if (closed.has(current)) continue;
+    closed.add(current);
+
+    const base = cost.get(current)!;
+    for (const edge of graph.adjacency[current]) {
+      if (closed.has(edge.to)) continue;
+      if (avoid?.(current, edge.to)) continue;
+      const next = base + (edge.length / edge.speedMps) * penalty(edge.aisleKey);
+      if (next < (cost.get(edge.to) ?? Infinity)) {
+        cost.set(edge.to, next);
+        cameFrom.set(edge.to, current);
+        open.push(next + h(edge.to), edge.to);
+      }
+    }
+  }
+  return null;
+}

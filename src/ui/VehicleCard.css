@@ -1,0 +1,235 @@
+.vehicle-card {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  width: 440px;
+  max-width: calc(100% - 24px);
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+  font-size: 13px;
+  /*
+   * Nieprzezroczysta: półprzezroczysta karta wyglądała jak plan, a łapała kliknięcia
+   * („nie mogę nic kliknąć”). Żeby zasłaniała mniej – „Zwiń” listę albo zamknij szczegóły (×).
+   */
+}
+
+.vehicle-card header .collapse,
+.vehicle-card .details .close {
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: inherit;
+  cursor: pointer;
+}
+
+.vehicle-card .details .close {
+  float: right;
+  margin-left: 8px;
+}
+
+.vehicle-card .cargo {
+  margin: 4px 0 0;
+  padding-left: 14px;
+  font-size: 12px;
+}
+
+.vehicle-card header {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.vehicle-card header .toggle {
+  margin-left: auto;
+}
+
+.vehicle-card .muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.vehicle-card .mono {
+  margin: 2px 0 0;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.vehicle-card .fleet {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vehicle-card .fleet button {
+  width: 100%;
+  /* Stała siatka: kropka, numer, opis w jednej linii – zmiana opisu nie przesuwa wierszy. */
+  display: grid;
+  grid-template-columns: 8px 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.vehicle-card .fleet button:hover {
+  background: var(--bg);
+}
+
+.vehicle-card .fleet button.is-selected {
+  border-color: var(--accent);
+}
+
+.vehicle-card .id {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vehicle-card .state {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.vehicle-card .dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.vehicle-card .dot.is-idle {
+  background: var(--muted);
+}
+
+.vehicle-card .dot.is-work {
+  background: #3fa66b;
+}
+
+.vehicle-card .dot.is-wait {
+  background: #d94a3d;
+}
+
+.vehicle-card .details {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.vehicle-card .details p {
+  margin: 0;
+}
+
+.vehicle-card dl {
+  display: flex;
+  gap: 16px;
+  margin: 8px 0 0;
+}
+
+.vehicle-card dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.vehicle-card dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.vehicle-card .toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.vehicle-card .roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+
+.vehicle-card .warning {
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #d95b3d 18%, var(--panel));
+  font-size: 12px;
+}
+
+.vehicle-card .details .now {
+  margin-top: 2px;
+}
+
+.vehicle-card .task {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.vehicle-card .task .about {
+  font-size: 11px;
+}
+
+.vehicle-card .loc {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-family: ui-monospace, Consolas, monospace;
+  cursor: pointer;
+  text-decoration: underline dotted;
+}
+
+.vehicle-card .loc .muted {
+  font-family: system-ui, sans-serif;
+}
+
+.vehicle-card .hint {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.vehicle-card .zone {
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--border);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Wózek bez człowieka (etap 8 – ludzie i zmiany) */
+.vehicle-card .dot.is-off {
+  background: transparent;
+  border: 1px solid var(--muted);
+}
+
+.vehicle-card .crew.is-off {
+  color: var(--warn);
+}
+
+.vehicle-card .operator {
+  margin: 4px 0;
+}

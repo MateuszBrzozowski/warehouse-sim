@@ -1,0 +1,351 @@
+.hall-view {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Canvas absolutnie, żeby jego rozmiar nie wpływał na rozmiar kontenera
+   (inaczej resizeTo potrafi powiększać go w pętli). */
+.hall-canvas {
+  position: absolute;
+  inset: 0;
+}
+
+.hall-canvas canvas {
+  display: block;
+  touch-action: none;
+}
+
+.hall-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.hall-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.segmented {
+  display: flex;
+}
+
+.toolbar-hint {
+  align-self: center;
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: #2fbf71;
+  color: #fff;
+  font-size: 13px;
+}
+
+.segmented button {
+  border-radius: 0;
+}
+
+.segmented button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+
+.segmented button:last-child {
+  border-radius: 0 6px 6px 0;
+  margin-left: -1px;
+}
+
+.segmented button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.hall-toolbar button {
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.hall-toolbar button:hover {
+  border-color: var(--accent);
+}
+
+.hall-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  margin: 0;
+  padding: 8px 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.hall-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hall-legend .swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.hall-legend .hint {
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+/* Okienko doku na planie (klik w dok). */
+.dock-popup {
+  position: absolute;
+  z-index: 20;
+  max-height: 74%;
+  /* Przewija się tylko treść pod nagłówkiem – pasek przewijania w środku okna, w zaokrągleniu. */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* Nagłówek stoi nad przewijaną treścią; tło nieprzezroczyste (kolor mieszany z tłem panelu). */
+.dock-popup-head {
+  flex: none;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  z-index: 1;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 8px 8px 0 0;
+  background: var(--panel);
+}
+
+.dock-popup .dock-popup-head.docks-pz {
+  border-left: 5px solid #3f7fd0;
+  background: color-mix(in srgb, #3f7fd0 18%, var(--panel));
+}
+
+.dock-popup .dock-popup-head.docks-wz {
+  border-left: 5px solid #e0892b;
+  background: color-mix(in srgb, #e0892b 18%, var(--panel));
+}
+
+.dock-popup-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.dock-popup-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.dock-popup-closed {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, #e5484d 25%, transparent);
+  color: #e5484d;
+  font-weight: 600;
+}
+
+.dock-popup-close {
+  font-size: 20px;
+  line-height: 1;
+  padding: 2px 8px;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  color: inherit;
+}
+
+.dock-popup-close:hover {
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.dock-popup-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 60%, transparent) transparent;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dock-popup-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dock-popup-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dock-popup-section h6 {
+  margin: 0;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Linia „wolne paleciaki / reach trucki / biuro” – jako szara ramka nad kartą. */
+.dock-popup .summary-line {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  font-size: 12px;
+}
+
+.dock-popup .appointments {
+  gap: 8px;
+}
+
+.dock-popup .appointments > li {
+  padding-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.dock-popup .appointments > li > button {
+  border: none;
+  border-bottom: 1px solid var(--border);
+  border-radius: 6px 6px 0 0;
+  padding: 8px 10px;
+}
+
+.dock-popup .assign {
+  padding: 8px 10px 0;
+  gap: 6px;
+}
+
+.dock-popup .assign > span:first-child {
+  min-width: 70px;
+  color: var(--muted);
+}
+
+.dock-popup .truck-times {
+  padding: 8px 10px 0;
+}
+
+.dock-popup-candidates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dock-popup-candidates > li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.dock-popup-candidates > li .row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.dock-popup-candidates > li > button {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+/* Bufor przed dokiem w okienku: lista palet. */
+.dock-popup-buffer {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dock-popup-buffer > li {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-left: 4px solid #2fbf71;
+  border-radius: 6px;
+}
+
+.dock-popup-buffer > li.is-unchecked {
+  border-left-color: var(--muted);
+}
+
+.dock-popup-buffer > li.is-noplace {
+  border-left-color: #e5484d;
+}
+
+.dock-popup .dock-popup-buffer .row {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.dock-popup-buffer .small {
+  font-size: 12px;
+}
+
+.dock-popup-buffer > li > button.small {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+/* W „Placu” link (→ Przyjęcia) dosuwa się w prawo; w liście bufora ma stać przy tekście. */
+.dock-popup .dock-popup-buffer button.link {
+  margin-left: 0;
+  text-align: left;
+  padding: 0;
+}
+
+.dock-popup .dock-popup-candidates .row {
+  justify-content: flex-start;
+}

@@ -1,0 +1,88 @@
+.clock-panel {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 10px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.clock-readout {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.clock-day {
+  color: var(--muted);
+}
+
+.clock-time {
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-shift {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.clock-controls {
+  display: flex;
+  gap: 4px;
+}
+
+.clock-controls button {
+  min-width: 48px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.clock-controls button:hover {
+  border-color: var(--accent);
+}
+
+.clock-controls button.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.clock-controls button.is-paused {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.clock-debug {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-balance {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: #3fa66b;
+  font: inherit;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.clock-balance.is-negative {
+  color: #d94a3d;
+}
+
+.clock-balance:hover {
+  border-color: var(--accent);
+}

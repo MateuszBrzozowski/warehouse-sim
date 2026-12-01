@@ -1,0 +1,104 @@
+.results-tab .balance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 4px 0 10px;
+}
+
+.results-tab .balance strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-tab table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.results-tab td,
+.results-tab th {
+  padding: 2px 4px;
+}
+
+.results-tab th {
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.results-tab .num {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-tab .week tbody tr {
+  cursor: pointer;
+}
+
+.results-tab .week tbody tr:hover {
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+
+.results-tab .week tr.is-selected {
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+}
+
+.results-tab .now-tag {
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+}
+
+.results-tab .day h4 {
+  margin: 14px 0 6px;
+}
+
+.results-tab .kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.results-tab .kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.results-tab .kpi strong {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.results-tab .bill tr.group td {
+  padding-top: 8px;
+  font-weight: 600;
+  border-bottom: 1px solid var(--border);
+}
+
+.results-tab .bill tr:not(.group):not(.total) td:first-child {
+  padding-left: 12px;
+}
+
+.results-tab .bill tr.note td {
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.results-tab .bill tr.total td {
+  padding-top: 8px;
+  border-top: 2px solid var(--border);
+  font-weight: 700;
+  font-size: 13px;
+}

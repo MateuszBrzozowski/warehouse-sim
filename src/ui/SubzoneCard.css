@@ -1,0 +1,82 @@
+.subzone-card {
+  position: absolute;
+  left: 12px;
+  top: 56px;
+  width: 340px;
+  max-width: calc(100% - 24px);
+  max-height: calc(100% - 80px);
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+  font-size: 13px;
+}
+
+.subzone-card header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.subzone-card .close {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.subzone-card p {
+  margin: 6px 0 0;
+}
+
+.subzone-card .muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.subzone-card .pickers {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subzone-card .pickers li {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.subzone-card .pickers li.is-here {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.subzone-card .id {
+  font-weight: 600;
+}
+
+.subzone-card .where {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.subzone-card .pickers button {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
