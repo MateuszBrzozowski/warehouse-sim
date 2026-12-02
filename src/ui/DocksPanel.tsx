@@ -30,16 +30,20 @@ function jobOf(e: Equipment): string {
  * jest zawsze podświetlony z ✕ (także na przerwie), a ponowny klik go odwołuje – dowiezie paletę,
  * którą wiezie. Drugiego paleciaka do tego samego TIR-a gra nie da (najpierw odwołaj tamtego).
  */
-/** Krótko na przycisku: co robi paleciak zajęty gdzie indziej. */
-function jobShort(e: Equipment): string {
-  if (e.checkingAppointmentId) return 'kontrola';
-  if (e.assignedAppointmentId) return 'rozładunek';
-  if (e.assignedRouteId) return 'załadunek';
+/** Gdzie stoi TIR, przy którym pracuje paleciak: dok dostawy albo trasy (do dopisku na przycisku). */
+type DockOf = (kind: 'in' | 'out', id: Id) => string;
+
+/** Krótko na przycisku: co i gdzie robi paleciak zajęty gdzie indziej (2.12) – żeby od razu widzieć, skąd go zabierasz. */
+function jobShort(e: Equipment, dockOf: DockOf): string {
+  if (e.checkingAppointmentId) return `kontrola ${e.checkingAppointmentId}${dockOf('in', e.checkingAppointmentId)}`;
+  if (e.assignedAppointmentId) return `rozładunek ${e.assignedAppointmentId}${dockOf('in', e.assignedAppointmentId)}`;
+  if (e.assignedRouteId) return `załadunek ${e.assignedRouteId}${dockOf('out', e.assignedRouteId)}`;
   return '';
 }
 
-function PalletTruckButtons({ label, pts, workers, active, onPick, onStop }: {
+function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onStop }: {
   label: string;
+  dockOf: DockOf;
   pts: Equipment[];
   workers: Worker[];
   active: (e: Equipment) => boolean;
@@ -78,7 +82,7 @@ function PalletTruckButtons({ label, pts, workers, active, onPick, onStop }: {
             {e.id}
             {stoppable && ' ✕'}
             {here && onBreak && <span className="rt-zones"> · przerwa</span>}
-            {busy && <span className="rt-zones"> · {jobShort(e)}{onBreak ? ', przerwa' : ''}</span>}
+            {busy && <span className="rt-zones"> · {jobShort(e, dockOf)}{onBreak ? ', przerwa' : ''}</span>}
           </button>
         );
       })}
@@ -206,6 +210,10 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
 
   const now = snapshot.time;
   const plate = (id: Id) => truckPlate(snapshot.seed, id);
+  const dockOf: DockOf = (kind, id) => {
+    const d = kind === 'in' ? appointments.find((x) => x.id === id)?.dockId : routes.find((x) => x.id === id)?.dockId;
+    return d ? `, dok ${d}` : '';
+  };
   // Przydzielony paleciak na przerwie też ma być widać przy TIR-ze (2.12).
   const breakNote = (e: Equipment) => (workers.find((w) => w.id === e.operatorId)?.state === 'break' ? ' (przerwa)' : '');
   const pts = vehicles.filter((v) => v.type === 'palletTruck').sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -292,10 +300,10 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
           </span>
         </button>
         {!arriving && onTrailer > 0 && (
-          <PalletTruckButtons label="Rozładuj:" pts={pts} workers={workers} active={(e) => e.assignedAppointmentId === a.id} onPick={(id) => startUnload(a.id, id)} onStop={(id) => stopUnload(a.id, id)} />
+          <PalletTruckButtons dockOf={dockOf} label="Rozładuj:" pts={pts} workers={workers} active={(e) => e.assignedAppointmentId === a.id} onPick={(id) => startUnload(a.id, id)} onStop={(id) => stopUnload(a.id, id)} />
         )}
         {!arriving && unchecked > 0 && (
-          <PalletTruckButtons label="Kontroluj:" pts={pts} workers={workers} active={(e) => e.checkingAppointmentId === a.id} onPick={(id) => startCheck(a.id, id)} />
+          <PalletTruckButtons dockOf={dockOf} label="Kontroluj:" pts={pts} workers={workers} active={(e) => e.checkingAppointmentId === a.id} onPick={(id) => startCheck(a.id, id)} />
         )}
         {putawayOpen && !arriving && (
           <ReachTruckButtons rts={rts} tasks={tasks} appointmentId={a.id} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
@@ -345,7 +353,7 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
           </span>
         </button>
         {!arriving && r.status === 'released' && !r.paperwork && !r.loadDone && (
-          <PalletTruckButtons label="Załaduj:" pts={pts} workers={workers} active={(e) => e.assignedRouteId === r.id} onPick={(id) => startLoad(r.id, id)} onStop={(id) => stopLoad(r.id, id)} />
+          <PalletTruckButtons dockOf={dockOf} label="Załaduj:" pts={pts} workers={workers} active={(e) => e.assignedRouteId === r.id} onPick={(id) => startLoad(r.id, id)} onStop={(id) => stopLoad(r.id, id)} />
         )}
         <TruckTimes t={{ kind: 'route', r }} now={now} />
         {r.loadDone && !r.paperwork && (
