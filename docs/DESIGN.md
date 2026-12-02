@@ -566,6 +566,8 @@ Czwarty proces przejmowany przez gracza. Propozycje spisał Claude, użytkownik 
 - **Miganie doków (1.12, zaległość z 10a):** dok miga na planie (białe pulsowanie i żółta ramka), gdy TIR czeka, aż gracz zleci dokumenty: dostawa sprawdzona bez PZ albo trasa załadowana bez WZ.
 - **Zapchane P&D (1.12, prośba użytkownika):** gdy na stanowisku przed podstrefą stoją wszystkie 4 palety, a żaden KP nie jedzie po paletę z niego, gniazdo P&D ma na planie grubą czerwoną obwódkę (liczone w `ui/HallView.tsx`, rysowane razem z obwódkami pustych półek).
 - **„Przydałoby się” i „potrzeba N KP”** z flagą: każda podstrefa z pracą co najmniej 1 KP (bez automatu pusta podstrefa zatyka P&D i staje cała strefa), a „potrzeba” nie mniej niż podstref z pracą. Wcześniej podpowiedź dawała 0 podstrefom z dużą pracą, bo liczyła, jakby automat przerzucał ludzi.
+- **Podstrefa dołożona w trakcie palety (2.12):** KP sprawdza ponownie po swojej części, aż do odstawienia palety. Gdy następna część jest teraz w jego podstrefach, zwalnia zarezerwowane P&D i dokleja ją (`rejoinLegs`). Zdjęta podstrefa: to, co już doklejone, kończy.
+- **Zaczęte palety przed nowymi (2.12):** kolejka KP: „na początek”, dobrania, cut-off, potem część z P&D przed nową paletą, a między P&D – dłużej czekająca (`comparePickTasks`). Wcześniej przy tej samej trasie wygrywała nowa paleta (starsze zadanie), a P&D się zapychały.
 
 ## Plan budowy etapami
 

@@ -69,6 +69,19 @@ describe('kompletacja ręcznie', () => {
     expect(comparePickTasks(world, late, early)).toBeLessThan(0);
   });
 
+  it('zaczęte palety przed nowymi: P&D wygrywa przy tej samej trasie, między P&D – dłużej czekająca', () => {
+    const world = setup();
+    route(world, 'TR-1', 10 * 3600);
+    route(world, 'TR-2', 12 * 3600);
+    const fresh = pick(world, 'T-1', 'TR-1', { createdAt: 0 });
+    const pdB3 = pick(world, 'T-2', 'TR-1', { createdAt: 500, fromLocationId: 'PB-14-001-0-1' });
+    const pdB2 = pick(world, 'T-3', 'TR-1', { createdAt: 300, fromLocationId: 'PB-08-001-0-1' });
+    const laterRoute = pick(world, 'T-4', 'TR-2', { createdAt: 100, fromLocationId: 'PB-08-001-0-2' });
+    const order = (ts: Task[]) => orderPickTasks(world, ts).map((t) => t.id);
+    // Wcześniejszy cut-off nadal najważniejszy: P&D późniejszej trasy dopiero po nowej palecie TR-1.
+    expect(order([laterRoute, fresh, pdB3, pdB2])).toEqual(['T-3', 'T-2', 'T-1', 'T-4']);
+  });
+
   it('podstrefę daje gracz: najwyżej 3, „Odwołaj” zdejmuje', () => {
     const world = setup();
     for (const id of ['KP-01', 'KP-02', 'KP-03']) expect(setPickZone(world, id, 'A1')).toEqual({ ok: true });

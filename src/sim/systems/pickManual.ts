@@ -29,7 +29,12 @@ export function comparePickTasks(world: WorldState, a: Task, b: Task): number {
   const ta = a.topUp ? 1 : 0;
   const tb = b.topUp ? 1 : 0;
   if (ta !== tb) return tb - ta;
-  return b.priority - a.priority || a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  if (a.priority !== b.priority) return b.priority - a.priority;
+  // Zaczęte palety przed nowymi (2.12): część z P&D wygrywa z nową paletą; między P&D – dłużej czekająca.
+  const pa = a.fromLocationId ? 1 : 0;
+  const pb = b.fromLocationId ? 1 : 0;
+  if (pa !== pb) return pb - pa;
+  return a.createdAt - b.createdAt || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 /** Kolejność zadań dla przydziału: kompletacje według kolejki gracza, reszta bez zmian. */
