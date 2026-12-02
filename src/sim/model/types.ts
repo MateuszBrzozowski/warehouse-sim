@@ -499,6 +499,11 @@ export interface Equipment {
   /** …paleta, którą właśnie sprawdza, i kiedy skończy (kilku kontrolujących = kilka palet naraz). */
   checkPalletId?: Id | null;
   checkDoneAt?: SimTime | null;
+  /**
+   * Paleciak, który rozładowuje i kontroluje tego samego TIR-a (2.12): `after` – kontroluje po
+   * rozładowaniu całej naczepy, `live` – każdą paletę zaraz po odstawieniu, przed następną.
+   */
+  checkMode?: 'after' | 'live' | null;
   /** Reach truck: dostawa, którą rozlokowuje na polecenie gracza (etap 10b). */
   putawayAppointmentId?: Id | null;
   /** Dlaczego wolny wózek stoi (2.12): np. „aleja A-03 pełna (KP-04, RT-02)”, „brak pracy”. Liczone przy przydziale zadań. */

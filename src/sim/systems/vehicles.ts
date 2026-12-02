@@ -46,6 +46,7 @@ import { isReplenishWork, replenishAllows, replenishOrder } from './replenishMan
 import { cartonLoad } from '../wms/picking';
 import { makeSscc } from '../worldgen/sscc';
 import { palletHeightFor, palletWeightFor } from '../worldgen/skus';
+import { unloadsAndChecks, unloaderMayUnload } from './inbound';
 
 export function createReachTruck(id: string, x: number, y: number): Equipment {
   return {
@@ -114,7 +115,9 @@ export function createVehicleSystem(graph: Graph): System {
     assignTasks(world, graph, traffic.net, fleet, ctx.changes);
     if (world.time % ZONE_BALANCE_EVERY_S === 0) noticeIdlePickers(world, ctx.changes, toldIdle);
 
-    for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq)) planReturn(world, graph, eq);
+    // Kontrola przy rozładunku (2.12): paleciak stoi przy odstawionej palecie i ją sprawdza – nie wraca na postój
+    // (trzyma odcinek pod sobą); po kontroli całej dostawy (checkMode zdjęty) wraca.
+    for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq) && !(eq.checkingAppointmentId && eq.checkMode)) planReturn(world, graph, eq);
     tryAisleShortcuts(world, graph, traffic.net, fleet);
     traffic.step(world, fleet);
     tryOvertakes(world, graph, traffic.net, fleet);
@@ -285,8 +288,9 @@ function absorbLegs(task: Task, n: number): void {
 function canTake(world: WorldState, eq: Equipment, task: Task): boolean {
   if (eq.type !== task.requires.equipment) return false;
   if (task.preferredVehicleId && eq.id !== task.preferredVehicleId) return false;
-  // Operator paleciaka kontroluje palety dostawy (etap 10a) – nie jeździ.
-  if (eq.checkingAppointmentId) return false;
+  // Operator paleciaka kontroluje palety dostawy (etap 10a) – nie jeździ; chyba że rozładowuje
+  // tego samego TIR-a (2.12) – wtedy jeździ po palety, gdy nie sprawdza.
+  if (eq.checkingAppointmentId && !(task.appointmentId && unloadsAndChecks(eq) && unloaderMayUnload(world, eq))) return false;
   // Role reach trucka są wyłączne; zadanie dla wskazanego wózka (gracz) je omija.
   if (!task.preferredVehicleId && !doesTask(eq, task.type)) return false;
   // Kompletator bierze tylko palety ze swojej strefy kompletacji.

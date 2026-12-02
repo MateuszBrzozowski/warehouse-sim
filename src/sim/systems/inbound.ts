@@ -232,6 +232,8 @@ export function startUnload(world: WorldState, appointmentId: Id, vehicleId: Id)
 export function stopUnload(world: WorldState, appointmentId: Id, vehicleId: Id): CommandResult {
   const eq = world.equipment[vehicleId];
   if (!eq || eq.assignedAppointmentId !== appointmentId) return { ok: false, reason: `${vehicleId} nie rozładowuje TIR-a ${appointmentId}.` };
+  // Kontrola przy rozładunku (2.12) schodzi razem z nim (bieżącą paletę na stanowisku dokańcza kolejka).
+  if (unloadsAndChecks(eq)) stopChecking(eq);
   eq.assignedAppointmentId = null;
   return { ok: true };
 }
@@ -304,7 +306,32 @@ function createUnloadTasks(world: WorldState, a: InboundAppointment, changes: Ch
  */
 function checkerReady(world: WorldState, e: Equipment): boolean {
   if (e.taskId || !manned(world, e)) return false;
+  // Rozładunek i kontrola jednym paleciakiem: „po rozładunku” – dopiero przy pustej naczepie.
+  if (unloadsAndChecks(e) && e.checkMode === 'after') {
+    const a = world.appointments[e.checkingAppointmentId!];
+    if (a && hasPalletsOnTrailer(world, a)) return false;
+  }
   return !world.crewRequired || operatorOf(world, e)?.state === 'onDuty';
+}
+
+/** Paleciak rozładowuje i kontroluje tego samego TIR-a (2.12). */
+export function unloadsAndChecks(e: Equipment): boolean {
+  return !!e.checkingAppointmentId && e.checkingAppointmentId === e.assignedAppointmentId;
+}
+
+/**
+ * Czy rozładowujący-kontrolujący może wziąć następną paletę z naczepy: „po rozładunku” – tak;
+ * „na bieżąco” – dopiero gdy sprawdził, co odstawił (w buforze nie czeka nic niesprawdzonego).
+ */
+export function unloaderMayUnload(world: WorldState, e: Equipment): boolean {
+  if (!unloadsAndChecks(e)) return !e.checkingAppointmentId;
+  if (e.checkPalletId) return false;
+  if (e.checkMode !== 'live') return true;
+  const a = world.appointments[e.assignedAppointmentId!];
+  return !a || !a.palletIds.some((id) => {
+    const p = world.pallets[id];
+    return !!p && p.status === 'inbound' && !!p.locationId && world.locations[p.locationId]?.type === 'buffer';
+  });
 }
 
 /**
@@ -341,6 +368,7 @@ function runManualCheck(world: WorldState, a: InboundAppointment, changes: Chang
 /** Paleciak przestaje kontrolować (inne polecenie gracza albo koniec kontroli) – niedokończona paleta wraca do kolejki. */
 export function stopChecking(e: Equipment): void {
   e.checkingAppointmentId = null;
+  e.checkMode = null;
   e.checkPalletId = null;
   e.checkDoneAt = null;
 }
@@ -361,9 +389,22 @@ export function startCheck(world: WorldState, appointmentId: Id, vehicleId: Id):
   const eq = world.equipment[vehicleId];
   if (!eq || eq.type !== 'palletTruck') return { ok: false, reason: 'Kontrolę robi operator paleciaka – wskaż paleciak.' };
   if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
+  // Ten sam paleciak rozładowuje tego TIR-a (2.12): klik przełącza „po rozładunku” → „na bieżąco” → bez kontroli.
+  if (eq.assignedAppointmentId === a.id && world.manual?.check) {
+    if (eq.checkingAppointmentId !== a.id) {
+      stopChecking(eq);
+      eq.checkingAppointmentId = a.id;
+      eq.checkMode = 'after';
+    } else if (eq.checkMode === 'after') eq.checkMode = 'live';
+    else if (eq.checkPalletId) return { ok: false, reason: `${eq.id} sprawdza właśnie paletę – odwołasz go za chwilę.` };
+    else stopChecking(eq);
+    if (a.status === 'atDock') a.status = 'unloading';
+    return { ok: true };
+  }
   eq.assignedAppointmentId = null;
   eq.assignedRouteId = null;
   if (eq.checkingAppointmentId !== a.id) stopChecking(eq);
+  eq.checkMode = null;
   eq.checkingAppointmentId = a.id;
   if (a.status === 'atDock') a.status = 'unloading';
   return { ok: true };
