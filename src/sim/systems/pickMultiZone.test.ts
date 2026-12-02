@@ -72,4 +72,21 @@ describe('kompletator z kilkoma podstrefami', () => {
     expect(run(world, engine, field, 1800)).toBe(true);
     expect(field.palletIds).toHaveLength(0);
   });
+
+  it('A2 dołożone w trakcie palety: po części w A1 dokleja A2 zamiast odstawiać na P&D', () => {
+    const { world, engine, field } = setup(['A1']);
+    const kp = world.equipment['KP-01'];
+    for (let i = 0; i < 60 && !kp.taskId; i++) engine.step();
+    expect(kp.taskId).toBeTruthy();
+    const handovers = Object.values(world.locations).filter((l) => l.type === 'handover');
+    expect(handovers.some((l) => l.reservedByTaskId === kp.taskId)).toBe(true);
+    expect(setPickZone(world, 'KP-01', 'A2')).toEqual({ ok: true });
+    for (let i = 0; i < 3600 && field.palletIds.length === 0; i++) {
+      engine.step();
+      expect(handovers.some((l) => l.palletIds.length > 0)).toBe(false);
+    }
+    expect(field.palletIds).toHaveLength(1);
+    expect(world.pallets[field.palletIds[0]].lines.reduce((s, l) => s + l.cartons, 0)).toBe(4);
+    expect(handovers.some((l) => l.reservedByTaskId)).toBe(false);
+  });
 });

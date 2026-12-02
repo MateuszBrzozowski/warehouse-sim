@@ -36,7 +36,7 @@ import { formatBayId } from '../worldgen/address';
 import { cancelTask, createNextLeg, openTasks, refillsPickFace } from './tasks';
 import type { CommandResult } from './yard';
 import { doesTask, rolesFor } from '../wms/roles';
-import { freeHandoverFor, legsToAbsorb, pickerFits, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
+import { freeHandoverFor, legsToAbsorb, legWorkSeconds, pickerFits, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
 import { noticeIdlePickers, orderPickTasks, updatePickZones } from './pickManual';
 import { heldByRoutePause } from './outbound';
 import { markPickStart, recordPickPace } from '../wms/pickForecast';
@@ -110,6 +110,7 @@ export function createVehicleSystem(graph: Graph): System {
   return (world, ctx) => {
     const fleet = Object.values(world.equipment).sort((a, b) => (a.id < b.id ? -1 : 1));
     for (const eq of fleet) completePhases(world, eq, ctx.changes);
+    for (const eq of fleet) if (eq.type === 'orderPicker' && eq.taskId) rejoinLegs(world, graph, traffic.net, eq, ctx.changes);
 
     updatePickZones(world, ZONE_BALANCE_EVERY_S);
     assignTasks(world, graph, traffic.net, fleet, ctx.changes);
@@ -664,11 +665,16 @@ function startTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipment,
 function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, task: Task, changes: ChangeTracker): void {
   const picks = task.picks ?? [];
   const target = task.toLocationId ? world.locations[task.toLocationId] : undefined;
-  const stops = picks.map((p) => {
-    const loc = world.locations[p.locationId];
-    const at = loc ? standOf(graph, accessOf(world, loc)) : null;
-    return { loc, at, node: at ? nodeAtPoint(graph, at.x, at.y) : undefined };
-  });
+  // Paleta już na widłach (doklejone części w trakcie – `rejoinLegs`): dalej tylko przystanki, na których jeszcze nie był.
+  const waiting = task.palletId ? world.pallets[task.palletId] : undefined;
+  const carried = !!waiting && waiting.carriedBy === eq.id;
+  const stops = picks
+    .map((p, index) => {
+      const loc = world.locations[p.locationId];
+      const at = loc ? standOf(graph, accessOf(world, loc)) : null;
+      return { loc, at, node: at ? nodeAtPoint(graph, at.x, at.y) : undefined, index };
+    })
+    .filter((s) => !carried || !picks[s.index].done);
   const atTarget = target ? standOf(graph, accessOf(world, target)) : null;
   const targetStop = atTarget ? nodeAtPoint(graph, atTarget.x, atTarget.y) : undefined;
   if (!target || !atTarget || targetStop === undefined || stops.length === 0 || stops.some((s) => !s.at || s.node === undefined)) {
@@ -677,8 +683,7 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   }
   const now = world.time + COMMIT_S;
   // Dalsza część palety: najpierw po paletę na P&D.
-  const source = task.fromLocationId ? world.locations[task.fromLocationId] : undefined;
-  const waiting = task.palletId ? world.pallets[task.palletId] : undefined;
+  const source = !carried && task.fromLocationId ? world.locations[task.fromLocationId] : undefined;
   const atSource = source ? standOf(graph, accessOf(world, source)) : null;
   const sourceStop = atSource ? nodeAtPoint(graph, atSource.x, atSource.y) : undefined;
   if (source && (!waiting || waiting.locationId !== source.id || !atSource || sourceStop === undefined)) {
@@ -704,7 +709,7 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   }
 
   // Pierwsza część: pusta paleta wysyłkowa na widłach. Dalsza – paleta czeka na P&D.
-  if (!source) {
+  if (!source && !carried) {
     const pallet: Pallet = {
       id: makeSscc(world.nextSsccNo++),
       skuId: null,
@@ -745,8 +750,8 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
     if (i > 0 && legs[i - 1].length > 1) push(buildDrive(graph, legs[i - 1], t, true, travel, undefined, spec, stops[i - 1].at!.heading));
     push(stationaryPhase('scan', t, manualSeconds(world, eq, spec.scanSeconds), s.at!, travel, travel, true, { locationId: s.loc.id }));
     // Ręczne zdejmowanie kartonów – w tempie człowieka na wózku.
-    const seconds = manualSeconds(world, eq, PICK_STOP_SECONDS + picks[i].cartons * PICK_CARTON_SECONDS);
-    push(stationaryPhase('pick', t, seconds, s.at!, travel, travel, true, { locationId: s.loc.id, event: 'pick', stopIndex: i }));
+    const seconds = manualSeconds(world, eq, PICK_STOP_SECONDS + picks[s.index].cartons * PICK_CARTON_SECONDS);
+    push(stationaryPhase('pick', t, seconds, s.at!, travel, travel, true, { locationId: s.loc.id, event: 'pick', stopIndex: s.index }));
   });
   const last = stops[stops.length - 1].at!;
   push(buildDrive(graph, toTarget, t, true, travel, undefined, spec, last.heading));
@@ -768,7 +773,42 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   eq.status = 'inUse';
   task.assignedTo = eq.id;
   task.status = 'inProgress';
-  markPickStart(world, task);
+  if (!carried) markPickStart(world, task);
+}
+
+/**
+ * KP z kilkoma podstrefami po swojej części palety (2.12): gdy następna część jest teraz w jego
+ * podstrefach (gracz dołożył podstrefę w trakcie), zamiast odstawiać na P&D dokleja ją i jedzie
+ * z paletą dalej – aż do pierwszej obcej. Sprawdzane do chwili odstawienia palety.
+ */
+function rejoinLegs(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, changes: ChangeTracker): void {
+  const task = eq.taskId ? world.tasks[eq.taskId] : undefined;
+  if (!task || task.type !== 'pick' || !task.legs?.length || !task.picks?.every((p) => p.done)) return;
+  if (!task.palletId || eq.carryingPalletId !== task.palletId) return;
+  const absorb = legsToAbsorb(eq, task);
+  if (absorb === 0) return;
+  // Odstawienie już przesądzone (widły w ruchu) – zostaje stare P&D.
+  const put = eq.motion?.phases.find((p) => p.event === 'put');
+  if (!put || put.start <= world.time + COMMIT_S) return;
+  const nextLeg = task.legs[absorb];
+  const handover = nextLeg ? freeHandoverFor(world, nextLeg.subzone) : null;
+  if (nextLeg ? !handover : !task.fieldSpotId) return;
+
+  const old = task.toLocationId ? world.locations[task.toLocationId] : undefined;
+  if (old && old.reservedByTaskId === task.id) {
+    old.reservedByTaskId = null;
+    changes.location(old.id);
+  }
+  delete task.toLocationId;
+  const before = task.picks.length;
+  absorbLegs(task, absorb);
+  if (handover) {
+    task.toLocationId = handover.id;
+    handover.reservedByTaskId = task.id;
+    changes.location(handover.id);
+  }
+  task.estimateS = (task.estimateS ?? 0) + legWorkSeconds(task.picks.slice(before), false);
+  startPickTask(world, graph, net, eq, task, changes);
 }
 
 /**
