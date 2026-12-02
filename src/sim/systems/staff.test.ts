@@ -213,6 +213,21 @@ describe('wybór stanowiska', () => {
     tickStaff(world);
     expect(world.equipment[op.equipmentId!].roles).toEqual(['load']);
   });
+
+  it('w grze (manual.crew) automat nie przesadza siedzących – tylko sadza przychodzących', () => {
+    const world = morningWorld(3);
+    world.manual = { crew: true };
+    hireInitialStaff(world);
+    world.time = 22 * 3600;
+    tickStaff(world); // przychodzący siadają: kierowca PT na pierwszy paleciak (rozładunek)
+    const op = Object.values(world.workers).find((w) => w.state === 'onDuty' && w.permits[0] === 'PT')!;
+    const seatedOn = op.equipmentId;
+    expect(world.equipment[seatedOn!].roles).toEqual(['unload']);
+    world.tasks['T-x'] = { id: 'T-x', type: 'load', priority: 2, requires: { equipment: 'palletTruck' }, routeId: 'TR-x', assignedTo: null, createdAt: world.time, status: 'open' } as Task;
+    world.time = 22 * 3600 + 30;
+    tickStaff(world);
+    expect(op.equipmentId).toBe(seatedOn);
+  });
 });
 
 describe('praca i przekazanie wózka', () => {

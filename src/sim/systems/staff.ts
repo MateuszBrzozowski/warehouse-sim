@@ -235,13 +235,14 @@ export const REBALANCE_EVERY_S = 30;
 /**
  * Automat (jak kierownik zmiany): wolni ludzie w pracy na wolne stanowiska – najpierw specjaliści
  * (mniej uprawnień), na wózek, przy którym czeka najwięcej pracy. Co REBALANCE_EVERY_S osoba,
- * której wózek stoi bez pracy na postoju, przesiada się na pusty wózek tego samego typu z czekającą pracą.
+ * której wózek stoi bez pracy na postoju, przesiada się na pusty wózek tego samego typu z czekającą pracą
+ * – tylko w schowanym automacie; w grze (manual.crew) siedzący zostają, gdzie są, przesadza ich gracz.
  */
 function autoSeat(world: WorldState, workers: Worker[]): void {
   const waiting = workers
     .filter((w) => w.state !== 'off' && !w.leaving && !w.manual && !w.equipmentId && !w.atDesk)
     .sort((a, b) => a.permits.length - b.permits.length || (a.id < b.id ? -1 : 1));
-  const rebalance = world.time % REBALANCE_EVERY_S === 0;
+  const rebalance = !world.manual?.crew && world.time % REBALANCE_EVERY_S === 0;
   if (waiting.length === 0 && !rebalance) return;
   const free = Object.values(world.equipment)
     .filter((eq) => !eq.operatorId)

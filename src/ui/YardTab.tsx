@@ -149,10 +149,10 @@ export function YardTab() {
           <label>
             <input type="checkbox" checked={snapshot.dispatchMode === 'auto'} onChange={(e) => setDispatchMode(e.target.checked ? 'auto' : 'manual')} /> doki
           </label>
-          {(['palletTrucks', 'check', 'paperwork', 'putaway', 'replenish', 'picking'] as const).map((k) => (
+          {(['palletTrucks', 'check', 'paperwork', 'putaway', 'replenish', 'picking', 'crew'] as const).map((k) => (
             <label key={k}>
               <input type="checkbox" checked={!snapshot.manual[k]} onChange={(e) => setManual({ ...snapshot.manual, [k]: !e.target.checked })} />{' '}
-              {k === 'palletTrucks' ? 'paleciaki' : k === 'check' ? 'kontrola' : k === 'paperwork' ? 'biuro' : k === 'putaway' ? 'rozlokowanie' : k === 'replenish' ? 'uzupełnianie' : 'podstrefy KP'}
+              {k === 'palletTrucks' ? 'paleciaki' : k === 'check' ? 'kontrola' : k === 'paperwork' ? 'biuro' : k === 'putaway' ? 'rozlokowanie' : k === 'replenish' ? 'uzupełnianie' : k === 'picking' ? 'podstrefy KP' : 'przesiadki ludzi'}
             </label>
           ))}
         </div>

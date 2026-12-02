@@ -242,6 +242,8 @@ export interface ManualControl {
   replenish?: boolean;
   /** picking – podstrefy kompletatorom daje tylko gracz, automat ich nie przerzuca (etap 10d). */
   picking?: boolean;
+  /** crew – ludzi przesadza tylko gracz; automat sadza jedynie przychodzących na zmianę, potem ich nie rusza. */
+  crew?: boolean;
 }
 
 /**
