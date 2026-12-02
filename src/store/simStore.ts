@@ -48,6 +48,7 @@ interface SimStore {
   gateSend: (truckId: Id, target: GateTarget) => void;
   sendRouteTruck: (routeId: Id, dockId: Id) => void;
   startLoad: (routeId: Id, vehicleId: Id) => void;
+  stopLoad: (routeId: Id, vehicleId: Id) => void;
   startCheck: (appointmentId: Id, vehicleId: Id) => void;
   startPutaway: (appointmentId: Id, vehicleId: Id) => void;
   stopPutaway: (vehicleId: Id) => void;
@@ -60,6 +61,7 @@ interface SimStore {
   startPaperwork: (id: Id, place: PaperworkPlace) => void;
   setManual: (manual: ManualControl) => void;
   startUnload: (appointmentId: Id, vehicleId: Id) => void;
+  stopUnload: (appointmentId: Id, vehicleId: Id) => void;
   holdUnload: (appointmentId: Id) => void;
   resumeUnload: (appointmentId: Id) => void;
   setVehicleRoles: (vehicleId: Id, roles: TaskType[]) => void;
@@ -111,6 +113,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
   gateSend: (truckId, target) => send({ type: 'gateSend', truckId, target }),
   sendRouteTruck: (routeId, dockId) => send({ type: 'sendRouteTruck', routeId, dockId }),
   startLoad: (routeId, vehicleId) => send({ type: 'startLoad', routeId, vehicleId }),
+  stopLoad: (routeId, vehicleId) => send({ type: 'stopLoad', routeId, vehicleId }),
   startCheck: (appointmentId, vehicleId) => send({ type: 'startCheck', appointmentId, vehicleId }),
   startPutaway: (appointmentId, vehicleId) => send({ type: 'startPutaway', appointmentId, vehicleId }),
   stopPutaway: (vehicleId) => send({ type: 'stopPutaway', vehicleId }),
@@ -123,6 +126,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
   startPaperwork: (id, place) => send({ type: 'startPaperwork', id, place }),
   setManual: (manual) => send({ type: 'setManual', manual }),
   startUnload: (appointmentId, vehicleId) => send({ type: 'startUnload', appointmentId, vehicleId }),
+  stopUnload: (appointmentId, vehicleId) => send({ type: 'stopUnload', appointmentId, vehicleId }),
   holdUnload: (appointmentId) => send({ type: 'holdUnload', appointmentId }),
   resumeUnload: (appointmentId) => send({ type: 'resumeUnload', appointmentId }),
   setVehicleRoles: (vehicleId, roles) => send({ type: 'setVehicleRoles', vehicleId, roles }),

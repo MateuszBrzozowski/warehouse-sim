@@ -214,12 +214,31 @@ export function startUnload(world: WorldState, appointmentId: Id, vehicleId: Id)
   }
   if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
   if (!hasPalletsOnTrailer(world, a)) return { ok: false, reason: `Naczepa TIR-a ${a.id} jest już pusta.` };
+  // Jeden paleciak na TIR-a (2.12): drugi stałby przed dokiem i blokował drogę. Najpierw odwołaj tamtego.
+  const other = palletTrucksOf(world, a.id).find((e) => e.id !== eq.id);
+  if (other) return { ok: false, reason: `Przy TIR-ze ${a.id} rozładowuje już ${other.id}${onBreakLabel(world, other)}. Odwołaj go (✕), żeby dać innego.` };
   a.unloadHeld = false;
   // Zabrany z załadunku: dowiezie paletę, którą wiezie, a trasa dostanie innego paleciaka od automatu.
   eq.assignedRouteId = null;
   stopChecking(eq);
   attachPalletTruck(a, eq);
   return { ok: true };
+}
+
+/**
+ * Odwołanie paleciaka z rozładunku (ponowny klik w jego przycisk): dowiezie paletę, którą wiezie,
+ * i schodzi z TIR-a. TIR czeka na innego (w automacie dostanie pierwszy wolny).
+ */
+export function stopUnload(world: WorldState, appointmentId: Id, vehicleId: Id): CommandResult {
+  const eq = world.equipment[vehicleId];
+  if (!eq || eq.assignedAppointmentId !== appointmentId) return { ok: false, reason: `${vehicleId} nie rozładowuje TIR-a ${appointmentId}.` };
+  eq.assignedAppointmentId = null;
+  return { ok: true };
+}
+
+/** „ (na przerwie)” – do komunikatów o przydzielonym paleciaku. */
+export function onBreakLabel(world: WorldState, eq: Equipment): string {
+  return operatorOf(world, eq)?.state === 'break' ? ' (na przerwie)' : '';
 }
 
 /** „Wstrzymaj”: TIR stoi przy rampie bez rozładunku; paleciaki wracają do puli. */

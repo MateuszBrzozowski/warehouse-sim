@@ -2,7 +2,9 @@
 // (miga) i polecenia: „Rozładuj”, „Kontroluj”, „Załaduj” wskazanym paleciakiem oraz dokumenty
 // PZ/WZ do wspólnego biura – od razu, jako następne albo na koniec kolejki.
 
-import type { Equipment, Id, InboundAppointment, Route, Task } from '../sim/model/types';
+import type { Equipment, Id, InboundAppointment, Route, Task, Worker } from '../sim/model/types';
+
+const NO_WORKERS: Worker[] = [];
 import { hasPalletsToPutAway } from '../sim/systems/putawayManual';
 import type { PaperworkPlace } from '../sim/systems/paperwork';
 import { deskFinishTimes } from '../sim/systems/paperwork';
@@ -23,23 +25,49 @@ function jobOf(e: Equipment): string {
   return 'wolny';
 }
 
-function PalletTruckButtons({ label, pts, active, onPick }: { label: string; pts: Equipment[]; active: (e: Equipment) => boolean; onPick: (id: Id) => void }) {
+/**
+ * Paleciaki przy TIR-ze: klik – „rób to”. Z `onStop` (rozładunek, załadunek – 2.12): przydzielony tu
+ * jest zawsze podświetlony z ✕ (także na przerwie), a ponowny klik go odwołuje – dowiezie paletę,
+ * którą wiezie. Drugiego paleciaka do tego samego TIR-a gra nie da (najpierw odwołaj tamtego).
+ */
+function PalletTruckButtons({ label, pts, workers, active, onPick, onStop }: {
+  label: string;
+  pts: Equipment[];
+  workers: Worker[];
+  active: (e: Equipment) => boolean;
+  onPick: (id: Id) => void;
+  onStop?: (id: Id) => void;
+}) {
   return (
     <div className="assign">
       <span>{label}</span>
       {pts.map((e) => {
         const here = active(e);
         const job = jobOf(e);
+        const onBreak = workers.find((w) => w.id === e.operatorId)?.state === 'break';
+        const stoppable = here && !!onStop;
         return (
           <button
             key={e.id}
             type="button"
             className={here ? 'is-active' : job === 'wolny' ? 'is-free' : undefined}
-            disabled={here || !e.operatorId}
-            title={!e.operatorId ? 'Nikt na nim nie siedzi' : here ? 'Już to robi' : job === 'wolny' ? 'Wolny' : `Teraz: ${job} – zabierzesz go stamtąd`}
-            onClick={() => onPick(e.id)}
+            disabled={stoppable ? false : here || !e.operatorId}
+            title={
+              stoppable
+                ? `${job}${onBreak ? ' – operator na przerwie, potem wraca do tego TIR-a' : ''} – kliknij, żeby odwołać (dowiezie paletę, którą wiezie)`
+                : !e.operatorId
+                  ? 'Nikt na nim nie siedzi'
+                  : here
+                    ? 'Już to robi'
+                    : job === 'wolny'
+                      ? 'Wolny'
+                      : `Teraz: ${job} – zabierzesz go stamtąd`
+            }
+            onClick={() => (stoppable ? onStop!(e.id) : onPick(e.id))}
           >
             {e.id}
+            {stoppable && ' ✕'}
+            {here && onBreak && <span className="rt-zones"> · przerwa</span>}
           </button>
         );
       })}
@@ -49,22 +77,16 @@ function PalletTruckButtons({ label, pts, active, onPick }: { label: string; pts
 
 const TASK_NAMES: Record<string, string> = { putaway: 'rozlokowanie', replenish: 'uzupełnianie', fullPallet: 'pełna paleta na pole', move: 'przeniesienie' };
 
-/**
- * Na co czeka reach truck przydzielony do rozlokowania, gdy stoi bez palety: są palety z miejscem,
- * ale ich aleje są zajęte (limit 2 reach trucków w alei) – albo nic nie jest jeszcze sprawdzone.
- */
-function putawayWait(e: Equipment, tasks: Task[]): string | null {
+/** Na co czeka reach truck przydzielony do rozlokowania, gdy stoi bez palety – przyczyna postoju z przydziału zadań. */
+function putawayWait(e: Equipment): string | null {
   if (!e.putawayAppointmentId || e.taskId) return null;
-  const open = tasks.filter((t) => t.type === 'putaway' && t.status === 'open' && t.putawayOf === e.putawayAppointmentId);
-  if (open.length === 0) return 'czeka na kontrolę';
-  const aisles = [...new Set(open.flatMap((t) => (t.toLocationId ? [t.toLocationId.split('-').slice(0, 2).join('-')] : [])))].sort();
-  return `czeka na wolną aleję ${aisles.slice(0, 3).join(', ')}${aisles.length > 3 ? '…' : ''} (limit 2 RT w alei)`;
+  return e.idleReason && e.idleReason !== 'brak pracy' ? e.idleReason : null;
 }
 
 /** Czym zajmuje się reach truck – podpowiedź na przycisku. */
 function rtJobOf(e: Equipment, tasks: Task[]): string {
   if (e.putawayAppointmentId) {
-    const wait = putawayWait(e, tasks);
+    const wait = putawayWait(e);
     const back = e.replenishZonesSaved ?? [];
     return `rozlokowanie ${e.putawayAppointmentId}${wait ? ` (${wait})` : ''}${back.length ? `, potem wraca do uzupełniania ${back.join(', ')}` : ''}`;
   }
@@ -163,6 +185,9 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
   const startPutaway = useSimStore((s) => s.startPutaway);
   const stopPutaway = useSimStore((s) => s.stopPutaway);
   const startLoad = useSimStore((s) => s.startLoad);
+  const stopLoad = useSimStore((s) => s.stopLoad);
+  const stopUnload = useSimStore((s) => s.stopUnload);
+  const workers = useSimStore((s) => s.snapshot?.workers ?? NO_WORKERS);
   const startPaperwork = useSimStore((s) => s.startPaperwork);
   const focusPoint = useSelectionStore((s) => s.focusPoint);
   const selected = useSelectionStore((s) => s.selectedTruckId);
@@ -170,6 +195,8 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
 
   const now = snapshot.time;
   const plate = (id: Id) => truckPlate(snapshot.seed, id);
+  // Przydzielony paleciak na przerwie też ma być widać przy TIR-ze (2.12).
+  const breakNote = (e: Equipment) => (workers.find((w) => w.id === e.operatorId)?.state === 'break' ? ' (przerwa)' : '');
   const pts = vehicles.filter((v) => v.type === 'palletTruck').sort((a, b) => (a.id < b.id ? -1 : 1));
   const rts = vehicles.filter((v) => v.type === 'reachTruck').sort((a, b) => (a.id < b.id ? -1 : 1));
   const manualPutaway = !!snapshot.manual.putaway;
@@ -227,9 +254,9 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
     if (manualPutaway && checkedInBuffer.length > noPlace && putters.length === 0) needs.push('do rozlokowania');
     if (waitDocs) needs.push('czeka na dokumenty PZ');
     const doing = [
-      unloaders.length > 0 && `rozładunek: ${unloaders.map((e) => e.id).join(', ')}`,
+      unloaders.length > 0 && `rozładunek: ${unloaders.map((e) => `${e.id}${breakNote(e)}`).join(', ')}`,
       checkers.length > 0 && `kontrola: ${checkers.map((e) => e.id).join(', ')}`,
-      putters.length > 0 && `rozlokowanie: ${putters.map((e) => `${e.id}${putawayWait(e, tasks) ? ` (${putawayWait(e, tasks)})` : ''}`).join(', ')}`,
+      putters.length > 0 && `rozlokowanie: ${putters.map((e) => `${e.id}${putawayWait(e) ? ` (${putawayWait(e)})` : ''}`).join(', ')}`,
       a.paperwork && `dokumenty PZ – ${officePlace(a.id) ?? 'w biurze'}`,
       a.status === 'checked' && a.departAt !== null && 'dokumenty gotowe – odjeżdża',
     ].filter(Boolean);
@@ -254,10 +281,10 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
           </span>
         </button>
         {!arriving && onTrailer > 0 && (
-          <PalletTruckButtons label="Rozładuj:" pts={pts} active={(e) => e.assignedAppointmentId === a.id} onPick={(id) => startUnload(a.id, id)} />
+          <PalletTruckButtons label="Rozładuj:" pts={pts} workers={workers} active={(e) => e.assignedAppointmentId === a.id} onPick={(id) => startUnload(a.id, id)} onStop={(id) => stopUnload(a.id, id)} />
         )}
         {!arriving && unchecked > 0 && (
-          <PalletTruckButtons label="Kontroluj:" pts={pts} active={(e) => e.checkingAppointmentId === a.id} onPick={(id) => startCheck(a.id, id)} />
+          <PalletTruckButtons label="Kontroluj:" pts={pts} workers={workers} active={(e) => e.checkingAppointmentId === a.id} onPick={(id) => startCheck(a.id, id)} />
         )}
         {putawayOpen && !arriving && (
           <ReachTruckButtons rts={rts} tasks={tasks} appointmentId={a.id} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
@@ -285,7 +312,7 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
     if (!arriving && !r.paperwork && !r.loadDone && loadTasks > 0 && loaders.length === 0) needs.push('do załadunku');
     if (r.loadDone && !r.paperwork) needs.push('czeka na dokumenty WZ');
     const doing = [
-      loaders.length > 0 && `załadunek: ${loaders.map((e) => e.id).join(', ')}`,
+      loaders.length > 0 && `załadunek: ${loaders.map((e) => `${e.id}${breakNote(e)}`).join(', ')}`,
       r.paperwork && `dokumenty WZ – ${officePlace(r.id) ?? 'w biurze'}`,
       !arriving && !r.paperwork && !r.loadDone && loadTasks === 0 && (r.status === 'released' ? 'czeka na palety z kompletacji' : 'trasa jeszcze niepuszczona'),
     ].filter(Boolean);
@@ -307,7 +334,7 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
           </span>
         </button>
         {!arriving && r.status === 'released' && !r.paperwork && !r.loadDone && (
-          <PalletTruckButtons label="Załaduj:" pts={pts} active={(e) => e.assignedRouteId === r.id} onPick={(id) => startLoad(r.id, id)} />
+          <PalletTruckButtons label="Załaduj:" pts={pts} workers={workers} active={(e) => e.assignedRouteId === r.id} onPick={(id) => startLoad(r.id, id)} onStop={(id) => stopLoad(r.id, id)} />
         )}
         <TruckTimes t={{ kind: 'route', r }} now={now} />
         {r.loadDone && !r.paperwork && (

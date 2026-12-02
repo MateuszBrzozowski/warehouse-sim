@@ -12,7 +12,7 @@
 // który ma palety do załadunku, a gdy gotowych palet nie ma, paleciak wraca do puli.
 
 import { manned } from './staff';
-import { stopChecking } from './inbound';
+import { onBreakLabel, stopChecking } from './inbound';
 import type { ChangeTracker, System } from '../engine';
 import { bookDemurrage, bookRoute } from '../economy/ledger';
 import type { Id, Order, Pallet, PickStop, Route, Task, Wave, WorldState } from '../model/types';
@@ -677,9 +677,20 @@ export function startLoad(world: WorldState, routeId: Id, vehicleId: Id): Comman
     if (!world.manual?.palletTrucks) return { ok: false, reason: `${eq.id} nie robi załadunku – zmień jego role w karcie floty.` };
     eq.roles = [...(eq.roles ?? []), 'load'];
   }
+  // Jeden paleciak na TIR-a trasy (2.12) – drugiego najpierw odwołaj.
+  const other = Object.values(world.equipment).find((e) => e.id !== eq.id && e.type === 'palletTruck' && e.assignedRouteId === r.id);
+  if (other) return { ok: false, reason: `TIR trasy ${r.id} ładuje już ${other.id}${onBreakLabel(world, other)}. Odwołaj go (✕), żeby dać innego.` };
   eq.assignedAppointmentId = null;
   stopChecking(eq);
   eq.assignedRouteId = r.id;
+  return { ok: true };
+}
+
+/** Odwołanie paleciaka z załadunku (ponowny klik w jego przycisk): dowiezie paletę i schodzi z TIR-a. */
+export function stopLoad(world: WorldState, routeId: Id, vehicleId: Id): CommandResult {
+  const eq = world.equipment[vehicleId];
+  if (!eq || eq.assignedRouteId !== routeId) return { ok: false, reason: `${vehicleId} nie ładuje trasy ${routeId}.` };
+  eq.assignedRouteId = null;
   return { ok: true };
 }
 

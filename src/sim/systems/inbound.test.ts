@@ -5,7 +5,7 @@ import type { InboundAppointment, WorldState } from '../model/types';
 import { buildLayoutGraph } from '../pathing/graph';
 import { addAppointment, foodSku, runUntil, setupInbound as setup } from '../testing/inboundFixtures';
 import { createInitialWorld } from '../worldgen/world';
-import { CHECK_SECONDS, createInboundSystem, holdUnload, resumeUnload, setInboundWindows, startUnload } from './inbound';
+import { CHECK_SECONDS, createInboundSystem, holdUnload, resumeUnload, setInboundWindows, startUnload, stopUnload } from './inbound';
 import { createVehicleSystem } from './vehicles';
 import { createYardSystem } from './yard';
 
@@ -172,17 +172,20 @@ describe('komendy rozładunku', () => {
     runUntil(engine, () => a.status === 'atDock' || a.status === 'unloading');
     engine.step();
     expect(trucksOf(world, a)).toEqual(['PT-04']);
+    // Jeden paleciak na TIR-a (2.12): gracz najpierw odwołuje PT-04, potem przestawia PT-01 z załadunku.
+    expect(startUnload(world, a.id, 'PT-01').ok).toBe(false);
+    expect(stopUnload(world, a.id, 'PT-04')).toEqual({ ok: true });
     expect(startUnload(world, a.id, 'PT-01')).toEqual({ ok: true });
     expect(world.equipment['PT-01'].assignedRouteId).toBeNull();
-    expect(trucksOf(world, a)).toEqual(['PT-01', 'PT-04']);
+    expect(trucksOf(world, a)).toEqual(['PT-01']);
   });
 
-  it('do jednego TIR-a można dać oba paleciaki', () => {
+  it('do jednego TIR-a nie da się dać drugiego paleciaka (2.12) – drugi stałby przed dokiem', () => {
     const { world, engine, list } = threeAtDocks();
     const [a, b] = list;
-    expect(startUnload(world, a.id, trucksOf(world, b)[0])).toEqual({ ok: true });
+    expect(startUnload(world, a.id, trucksOf(world, b)[0]).ok).toBe(false);
     engine.step();
-    expect(trucksOf(world, a)).toHaveLength(2);
+    expect(trucksOf(world, a)).toHaveLength(1);
   });
 
   it('wstrzymany TIR nie dostaje paleciaka od automatu, po „Wznów” dostaje', () => {

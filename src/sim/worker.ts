@@ -12,8 +12,8 @@ import { setPickZone } from './wms/pickZones';
 import { pickForecast, type PickForecast } from './wms/pickForecast';
 import { createDemoSystem } from './systems/demo';
 import { createEconomySystem, economySummary } from './economy/ledger';
-import { createInboundSystem, holdUnload, resumeUnload, setInboundWindows, startCheck, startUnload } from './systems/inbound';
-import { assignRouteDock, createOutboundSystem, departNow, releaseRoute, releaseWave, setRoutePaused, setWaveMode, startLoad } from './systems/outbound';
+import { createInboundSystem, holdUnload, resumeUnload, setInboundWindows, startCheck, startUnload, stopUnload } from './systems/inbound';
+import { assignRouteDock, createOutboundSystem, departNow, releaseRoute, releaseWave, setRoutePaused, setWaveMode, startLoad, stopLoad } from './systems/outbound';
 import { movePaperwork, prioritizePaperwork, startPaperwork } from './systems/paperwork';
 import { createReplenishmentSystem, setPickFaces, setPickThresholds } from './systems/replenishment';
 import { assignOperator, createStaffSystem, dismissWorker, hireCandidate, moveWorkerShift, officeDesks, orderAgency } from './systems/staff';
@@ -265,6 +265,7 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       break;
     }
     case 'startUnload':
+    case 'stopUnload':
     case 'holdUnload':
     case 'resumeUnload': {
       if (!engine) break;
@@ -272,6 +273,8 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       const result =
         cmd.type === 'startUnload'
           ? startUnload(w, cmd.appointmentId, cmd.vehicleId)
+          : cmd.type === 'stopUnload'
+            ? stopUnload(w, cmd.appointmentId, cmd.vehicleId)
           : cmd.type === 'holdUnload'
             ? holdUnload(w, cmd.appointmentId)
             : resumeUnload(w, cmd.appointmentId);
@@ -329,6 +332,7 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       break;
     }
     case 'startLoad':
+    case 'stopLoad':
     case 'startCheck':
     case 'startPaperwork':
     case 'sendRouteTruck': {
@@ -337,6 +341,8 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       const result =
         cmd.type === 'startLoad'
           ? startLoad(w, cmd.routeId, cmd.vehicleId)
+          : cmd.type === 'stopLoad'
+            ? stopLoad(w, cmd.routeId, cmd.vehicleId)
           : cmd.type === 'startCheck'
             ? startCheck(w, cmd.appointmentId, cmd.vehicleId)
             : cmd.type === 'startPaperwork'

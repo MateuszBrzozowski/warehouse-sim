@@ -24,6 +24,7 @@ export type SimCommand =
   | { type: 'gateSend'; truckId: Id; target: GateTarget }
   | { type: 'sendRouteTruck'; routeId: Id; dockId: Id }
   | { type: 'startLoad'; routeId: Id; vehicleId: Id }
+  | { type: 'stopLoad'; routeId: Id; vehicleId: Id }
   | { type: 'startCheck'; appointmentId: Id; vehicleId: Id }
   | { type: 'startPutaway'; appointmentId: Id; vehicleId: Id }
   | { type: 'stopPutaway'; vehicleId: Id }
@@ -35,6 +36,7 @@ export type SimCommand =
   | { type: 'startPaperwork'; id: Id; place: PaperworkPlace }
   | { type: 'setManual'; manual: ManualControl }
   | { type: 'startUnload'; appointmentId: Id; vehicleId: Id }
+  | { type: 'stopUnload'; appointmentId: Id; vehicleId: Id }
   | { type: 'holdUnload'; appointmentId: Id }
   | { type: 'resumeUnload'; appointmentId: Id }
   | { type: 'setVehicleRoles'; vehicleId: Id; roles: TaskType[] }
