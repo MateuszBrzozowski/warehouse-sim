@@ -192,13 +192,33 @@ export function routeTruckWaiting(route: Route): boolean {
   return s === 'toParking' || s === 'parked' || s === 'toExternal' || s === 'external';
 }
 
-/** Doki WZ wolne dla nowej trasy: otwarte i bez trasy w toku, od najniższego numeru. */
+/** Trasa trzyma pole odkładcze swojego doku (puszczona albo z TIR-em przypisanym do doku, pole jeszcze nieoddane). */
+export function holdsField(r: Route): boolean {
+  return r.status !== 'departed' && !!r.dockId && !r.fieldReleased;
+}
+
+/**
+ * Doki WZ wolne dla nowej trasy: otwarte i bez trasy, która trzyma ich pole, od najniższego numeru.
+ * Pod dokiem może jeszcze stać TIR załadowanej trasy (dokumenty) – nowa trasa kompletuje na pole,
+ * a jej TIR podjedzie, gdy tamten odjedzie (outboundDoorBusy).
+ */
 export function freeOutboundDocks(world: WorldState): Id[] {
-  const busy = new Set(Object.values(world.routes).flatMap((r) => (r.status !== 'departed' && r.dockId ? [r.dockId] : [])));
+  const busy = new Set(Object.values(world.routes).flatMap((r) => (holdsField(r) ? [r.dockId!] : [])));
   return world.layout.docks
     .filter((d) => d.kind === 'outbound' && !busy.has(d.id) && !world.closedDocks.includes(d.id))
     .sort((a, b) => a.number - b.number)
     .map((d) => d.id);
+}
+
+/** Pod dokiem trasy stoi (albo właśnie podjeżdża) TIR innej trasy, która oddała już pole. */
+export function outboundDoorBusy(world: WorldState, route: Route): Route | null {
+  if (!route.dockId) return null;
+  for (const o of Object.values(world.routes)) {
+    if (o.id === route.id || o.status === 'departed' || o.dockId !== route.dockId) continue;
+    const s = o.truck?.stage;
+    if (s === 'toDock' || s === 'docked') return o;
+  }
+  return null;
 }
 
 function moveOutboundTrucks(world: WorldState, changes: ChangeTracker, warned: Set<Id>): void {
@@ -228,12 +248,12 @@ function moveOutboundTrucks(world: WorldState, changes: ChangeTracker, warned: S
       advanceGateQueue(world);
     } else if (truck.stage === 'toParking' && !truck.motion) {
       truck.stage = 'parked';
-    } else if (truck.stage === 'parked' && r.dockId && world.dispatchMode === 'auto') {
+    } else if (truck.stage === 'parked' && r.dockId && world.dispatchMode === 'auto' && !outboundDoorBusy(world, r)) {
       sendToOutboundDock(world, r);
     } else if (truck.stage === 'toExternal' && !truck.motion) {
       truck.stage = 'external';
       truck.externalSince = world.time;
-    } else if (truck.stage === 'external' && r.dockId && world.dispatchMode === 'auto') {
+    } else if (truck.stage === 'external' && r.dockId && world.dispatchMode === 'auto' && !outboundDoorBusy(world, r)) {
       recall(world, truck, r.id);
     } else if (truck.stage === 'returning' && world.time >= (truck.stageUntil ?? 0)) {
       r.truck = { ...newTruck(world), called: true };
@@ -255,7 +275,7 @@ function admitRouteTruck(world: WorldState, r: Route, changes: ChangeTracker, wa
     const free = freeOutboundDocks(world);
     if (free.length > 0) r.dockId = free[0];
   }
-  if (r.dockId) {
+  if (r.dockId && !outboundDoorBusy(world, r)) {
     sendToOutboundDock(world, r);
     return;
   }
@@ -267,7 +287,15 @@ function admitRouteTruck(world: WorldState, r: Route, changes: ChangeTracker, wa
     truck.stage = 'toParking';
     const p = world.layout.yard.parking[spot];
     truck.motion = { phases: [polylineDrive([pose(truck), { x: world.layout.yard.laneInX, y: p.y }, p], world.time, DRIVE_MPS, { turnSeconds: TURN_SECONDS })] };
-    noticeOnce(changes, warned, `${r.id}-park`, `TIR trasy ${r.id} (${r.name}) czeka na parkingu – wszystkie doki WZ są zajęte.`);
+    const door = outboundDoorBusy(world, r);
+    noticeOnce(
+      changes,
+      warned,
+      `${r.id}-park`,
+      door
+        ? `TIR trasy ${r.id} (${r.name}) czeka na parkingu – pod dokiem ${r.dockId} stoi jeszcze TIR trasy ${door.id} (dokumenty).`
+        : `TIR trasy ${r.id} (${r.name}) czeka na parkingu – wszystkie doki WZ są zajęte.`,
+    );
     return;
   }
   sendAway(world, truck);
@@ -710,6 +738,8 @@ export function gateSend(world: WorldState, truckId: Id, target: GateTarget): Co
       if (r.dockId && r.dockId !== dock.id) return { ok: false, reason: `Trasa ${r.id} ma już dok ${r.dockId}.` };
       if (!r.dockId && !freeOutboundDocks(world).includes(dock.id)) return { ok: false, reason: `Dok ${dock.id} jest zajęty.` };
       r.dockId = dock.id;
+      const door = outboundDoorBusy(world, r);
+      if (door) return { ok: false, reason: `Pod dokiem ${dock.id} stoi jeszcze TIR trasy ${door.id} – podjedzie po jego odjeździe.` };
       sendToOutboundDock(world, r);
     }
   }
@@ -732,6 +762,8 @@ export function sendRouteTruck(world: WorldState, routeId: Id, dockId: Id): Comm
   if (r.dockId && r.dockId !== dockId) return { ok: false, reason: `Trasa ${r.id} ma pole odkładcze przy doku ${r.dockId}.` };
   if (!r.dockId && !freeOutboundDocks(world).includes(dockId)) return { ok: false, reason: `Dok ${dockId} jest zajęty.` };
   r.dockId = dockId;
+  const door = outboundDoorBusy(world, r);
+  if (door) return { ok: false, reason: `Pod dokiem ${dockId} stoi jeszcze TIR trasy ${door.id} – podjedzie po jego odjeździe.` };
   sendToOutboundDock(world, r);
   return { ok: true };
 }

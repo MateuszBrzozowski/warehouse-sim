@@ -61,7 +61,8 @@ export function DockPopup() {
       }));
   } else if (!closed && !inbound) {
     // Dok trasy puszczonej (jej pole) – tylko jej TIR; wolny dok – TIR-y tras jeszcze bez doku.
-    const owner = routes.find((r) => r.status !== 'departed' && r.dockId === dock.id);
+    // Pole trzyma jedna trasa; załadowana (pole oddane) może jeszcze stać pod dokiem z dokumentami.
+    const owner = routes.find((r) => r.status !== 'departed' && r.dockId === dock.id && !r.fieldReleased);
     const list = owner ? [owner] : free.outbound.includes(dock.id) ? routes.filter((r) => r.status !== 'departed' && !r.dockId) : [];
     candidates = list
       .filter((r) => waiting(r.truck))

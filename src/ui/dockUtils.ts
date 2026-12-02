@@ -13,7 +13,7 @@ export function freeDockIds(world: SimWorldData, snapshot: SimSnapshot, appointm
     .map((d) => d.id);
   const outbound = docks
     .filter((d) => d.kind === 'outbound' && !closed.has(d.id))
-    .filter((d) => !routes.some((r) => r.status !== 'departed' && r.dockId === d.id))
+    .filter((d) => !routes.some((r) => r.status !== 'departed' && r.dockId === d.id && !r.fieldReleased))
     .map((d) => d.id);
   return { inbound, outbound };
 }

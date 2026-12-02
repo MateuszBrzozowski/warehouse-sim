@@ -143,6 +143,11 @@ export interface Route {
   paperwork?: Paperwork;
   /** Załadunek skończony, a gracz jeszcze nie zlecił dokumentów WZ (etap 10a, biuro ręcznie). */
   loadDone?: boolean;
+  /**
+   * Pole odkładcze oddane (2.12): wszystko załadowane, pole puste. TIR może jeszcze stać pod dokiem
+   * (dokumenty), ale pole dostaje już kolejna trasa i kompletuje na nie; jej TIR podjedzie po odjeździe tego.
+   */
+  fieldReleased?: boolean;
   /** Kiedy TIR trasy stanął pod dokiem i kiedy skończono załadunek (karta TIR-a, etap 10a). */
   dockedAt?: SimTime | null;
   loadedAt?: SimTime | null;
@@ -496,6 +501,8 @@ export interface Equipment {
   checkDoneAt?: SimTime | null;
   /** Reach truck: dostawa, którą rozlokowuje na polecenie gracza (etap 10b). */
   putawayAppointmentId?: Id | null;
+  /** Dlaczego wolny wózek stoi (2.12): np. „aleja A-03 pełna (KP-04, RT-02)”, „brak pracy”. Liczone przy przydziale zadań. */
+  idleReason?: string | null;
   /** Reach truck: rola „uzupełniaj” od gracza (etap 10c) i strefy, które obsługuje (A, B, C – dowolny zestaw). */
   replenishing?: boolean;
   replenishZones?: string[];

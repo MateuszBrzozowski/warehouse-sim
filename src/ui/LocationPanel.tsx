@@ -418,7 +418,7 @@ function LocationDetails({ location: l, bay }: { location: Location; bay: RackBa
   const routes = useSimStore((s) => s.routes);
   // Pole odkładcze należy do trasy, która ma teraz ten dok WZ.
   const fieldRoute =
-    l.type === 'staging' ? routes.find((r) => r.status === 'released' && r.dockId === `${OUTBOUND_ZONE}-${String(l.aisle).padStart(2, '0')}`) : undefined;
+    l.type === 'staging' ? routes.find((r) => r.status === 'released' && !r.fieldReleased && r.dockId === `${OUTBOUND_ZONE}-${String(l.aisle).padStart(2, '0')}`) : undefined;
 
   return (
     <section className="details">

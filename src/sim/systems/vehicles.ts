@@ -142,6 +142,8 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   // W trakcie omijania nie przerywamy manewru nowym zadaniem.
   // Bez człowieka (albo gdy jest na przerwie lub schodzi ze zmiany) wózek nowej pracy nie bierze.
   const free = fleet.filter((eq) => !eq.taskId && !inOvertake(eq, world.time + COMMIT_S) && crewReady(world, eq));
+  // Przyczyna postoju dotyczy tylko wolnych – reszcie (praca, przerwa, bez człowieka) ją czyścimy.
+  for (const eq of fleet) if (eq.idleReason && !free.includes(eq)) eq.idleReason = null;
   if (free.length === 0) return;
   // Jak dyspozytor WMS: reach truck najpierw dostaje pracę w alei, do której nikt nie jedzie;
   // dopiero gdy takiej nie ma, staje w kolejce do zajętej alei (druga runda) – ale do jednej
@@ -150,19 +152,32 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   // Wszystkie wózki z pracą w alei (bez względu na typ): kompletator liczy się w alejach,
   // w których ma jeszcze przystanki.
   const busyAll = new Map<string, number>();
+  // Kto ma pracę w alei – do przyczyny postoju na karcie wózka („aleja A-03 pełna (KP-04, RT-02)”).
+  const who = new Map<string, Id[]>();
   const mark = (t: Task) => {
     if (t.requires.equipment === 'reachTruck') for (const k of new Set(taskAisles(world, t))) busy.set(k, (busy.get(k) ?? 0) + 1);
-    for (const k of new Set(taskAisles(world, t, true))) busyAll.set(k, (busyAll.get(k) ?? 0) + 1);
+    for (const k of new Set(taskAisles(world, t, true))) {
+      busyAll.set(k, (busyAll.get(k) ?? 0) + 1);
+      if (t.assignedTo) who.set(k, [...(who.get(k) ?? []), t.assignedTo]);
+    }
   };
   for (const t of Object.values(world.tasks)) if (t.status === 'inProgress') mark(t);
   const load = (t: Task) => (t.requires.equipment === 'reachTruck' ? Math.max(0, ...taskAisles(world, t).map((k) => busy.get(k) ?? 0)) : 0);
   const full = (t: Task) => taskAisles(world, t).some((k) => (busyAll.get(k) ?? 0) >= MAX_VEHICLES_PER_AISLE);
-  const tasks = openTasks(world);
-  // Aleja zajęta: dwa reach trucki albo komplet wózków – tam WMS nie kieruje nowej palety z rozlokowania.
-  const aisleBusy = (zone: string, aisle: number) => {
-    const k = `${zone}-${String(aisle).padStart(2, '0')}`;
-    return (busy.get(k) ?? 0) >= MAX_PER_AISLE || (busyAll.get(k) ?? 0) >= MAX_VEHICLES_PER_AISLE;
+  // Limit reach trucków w alei: uzupełnianie i pełna paleta – 1 (2.12, zasada użytkownika), przeniesienie – 2.
+  const rtCap = (t: Task) => (isReplenishWork(t) ? MAX_REPLENISH_PER_AISLE : MAX_PER_AISLE);
+  const fullReason = (t: Task) => {
+    const k = taskAisles(world, t).find((x) => (busyAll.get(x) ?? 0) >= MAX_VEHICLES_PER_AISLE)!;
+    return `aleja ${k} pełna (${(who.get(k) ?? []).join(', ')})`;
   };
+  const rtReason = (t: Task) => {
+    const k = taskAisles(world, t).find((x) => (busy.get(x) ?? 0) >= rtCap(t))!;
+    const rts = (who.get(k) ?? []).filter((id) => world.equipment[id]?.type === 'reachTruck');
+    return `w alei ${k} pracuje już ${rts.join(', ') || 'reach truck'}`;
+  };
+  // Zadania, które czekają na aleję albo P&D – z nich bierzemy przyczynę postoju wolnych wózków.
+  const blocked: { task: Task; reason: string }[] = [];
+  const tasks = openTasks(world);
   let ordered = [...tasks.filter((t) => load(t) === 0), ...tasks.filter((t) => load(t) > 0)];
   // Uzupełnianie ręcznie (etap 10c): uzupełnienia w kolejności kolejki WMS (z ręcznymi zmianami gracza).
   if (world.manual?.replenish && free.some((e) => e.type === 'reachTruck')) {
@@ -174,7 +189,18 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   for (const task of ordered) {
     // Rozlokowanie z podglądem WMS: miejsce wskazujemy dopiero przy pobraniu, więc zajętość alei sprawdzamy potem.
     const late = task.type === 'putaway' && !task.manualTarget;
-    if (task.status !== 'open' || (!late && (load(task) >= MAX_PER_AISLE || full(task)))) continue;
+    if (task.status !== 'open') continue;
+    // Rozlokowanie (2.12, zasada użytkownika) nie ma limitu alei: ani reach trucków, ani wózków w ogóle.
+    if (task.type !== 'putaway') {
+      if (load(task) >= rtCap(task)) {
+        blocked.push({ task, reason: rtReason(task) });
+        continue;
+      }
+      if (full(task)) {
+        blocked.push({ task, reason: fullReason(task) });
+        continue;
+      }
+    }
     if (heldByRoutePause(world, task)) continue;
     const type = task.requires.equipment;
     if (!type) continue;
@@ -190,22 +216,7 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
     let best: Equipment | null = null;
     let bestD = Infinity;
     for (const eq of free) {
-      if (eq.type !== type) continue;
-      if (task.preferredVehicleId && eq.id !== task.preferredVehicleId) continue;
-      // Operator paleciaka kontroluje palety dostawy (etap 10a) – nie jeździ.
-      if (eq.checkingAppointmentId) continue;
-      // Role reach trucka są wyłączne; zadanie dla wskazanego wózka (gracz) je omija.
-      if (!task.preferredVehicleId && !doesTask(eq, task.type)) continue;
-      // Kompletator bierze tylko palety ze swojej strefy kompletacji.
-      if (!pickerFits(world, eq, task)) continue;
-      // Paleciak rozładowuje tylko TIR-a, do którego jest przypisany.
-      if (task.appointmentId && eq.assignedAppointmentId !== task.appointmentId) continue;
-      // …a ładuje tylko TIR-a trasy, do której jest przypisany.
-      if (task.routeId && eq.assignedRouteId !== task.routeId) continue;
-      // Rozlokowanie ręcznie (etap 10b): tylko przydzielona dostawa, a przydzielony nie bierze innej pracy.
-      if (!putawayAllows(world, eq, task)) continue;
-      // Uzupełnianie ręcznie: tylko wózki z rolą „uzupełniaj” (ze strefą) albo wskazany przez gracza.
-      if (!replenishAllows(world, eq, task)) continue;
+      if (!canTake(world, eq, task)) continue;
       const d = at ? Math.hypot(eq.x - at.x, eq.y - at.y) : 0;
       if (d < bestD) {
         best = eq;
@@ -221,16 +232,18 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
         prev.reservedByTaskId = null;
         changes.location(prev.id);
       }
-      const target = pallet ? choosePutawayLocation(world, pallet, aisleBusy) : null;
+      const target = pallet ? choosePutawayLocation(world, pallet) : null;
       if (!target) continue;
       task.toLocationId = target.id;
-      if (load(task) >= MAX_PER_AISLE || full(task)) continue;
       target.reservedByTaskId = task.id;
       changes.location(target.id);
     }
     // Część palety, po której paleta jedzie dalej: musi być wolne P&D na wejściu do następnej podstrefy.
     const handover = task.type === 'pick' && !task.toLocationId && task.legs?.length ? freeHandoverFor(world, task.legs[0].subzone) : null;
-    if (task.type === 'pick' && !task.toLocationId && !handover) continue;
+    if (task.type === 'pick' && !task.toLocationId && !handover) {
+      blocked.push({ task, reason: task.legs?.length ? `czeka na wolne P&D przed podstrefą ${task.legs[0].subzone}` : 'czeka na miejsce dla palety' });
+      continue;
+    }
     if (handover) {
       task.toLocationId = handover.id;
       handover.reservedByTaskId = task.id;
@@ -238,11 +251,50 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
     }
     startTask(world, graph, net, best, task, changes);
     if (best.taskId) {
+      best.idleReason = null;
       free.splice(free.indexOf(best), 1);
       mark(task);
     }
     if (free.length === 0) return;
   }
+  // Przyczyna postoju na karcie wózka (2.12): zamiast samego „Wolny” – dlaczego nie ma pracy.
+  for (const eq of free) eq.idleReason = idleReasonOf(world, eq, blocked);
+}
+
+/** Czy wolny wózek może wziąć to zadanie (typ, role, przydziały gracza i automatu). */
+function canTake(world: WorldState, eq: Equipment, task: Task): boolean {
+  if (eq.type !== task.requires.equipment) return false;
+  if (task.preferredVehicleId && eq.id !== task.preferredVehicleId) return false;
+  // Operator paleciaka kontroluje palety dostawy (etap 10a) – nie jeździ.
+  if (eq.checkingAppointmentId) return false;
+  // Role reach trucka są wyłączne; zadanie dla wskazanego wózka (gracz) je omija.
+  if (!task.preferredVehicleId && !doesTask(eq, task.type)) return false;
+  // Kompletator bierze tylko palety ze swojej strefy kompletacji.
+  if (!pickerFits(world, eq, task)) return false;
+  // Paleciak rozładowuje tylko TIR-a, do którego jest przypisany…
+  if (task.appointmentId && eq.assignedAppointmentId !== task.appointmentId) return false;
+  // …a ładuje tylko TIR-a trasy, do której jest przypisany.
+  if (task.routeId && eq.assignedRouteId !== task.routeId) return false;
+  // Rozlokowanie: tylko przydzielona dostawa (gracz albo automat z podziałem na dostawy).
+  if (!putawayAllows(world, eq, task)) return false;
+  // Uzupełnianie ręcznie: tylko wózki z rolą „uzupełniaj” (ze strefą) albo wskazany przez gracza.
+  return replenishAllows(world, eq, task);
+}
+
+/** Dlaczego wolny wózek stoi: zablokowane zadanie, które mógłby wziąć, czekanie na palety dostawy albo brak pracy. */
+function idleReasonOf(world: WorldState, eq: Equipment, blocked: { task: Task; reason: string }[]): string {
+  const b = blocked.find((x) => canTake(world, eq, x.task));
+  if (b) return b.reason;
+  if (eq.putawayAppointmentId) {
+    const a = world.appointments[eq.putawayAppointmentId];
+    const pallets = a ? a.palletIds.map((id) => world.pallets[id]).filter((p) => !!p) : [];
+    const onTrailer = pallets.filter((p) => p.locationId === a!.dockId).length;
+    const unchecked = pallets.filter((p) => p.status === 'inbound' && p.locationId !== a!.dockId).length;
+    if (unchecked > 0) return `czeka na kontrolę palet dostawy ${eq.putawayAppointmentId} (${unchecked} w buforze)`;
+    if (onTrailer > 0) return `czeka na rozładunek dostawy ${eq.putawayAppointmentId} (${onTrailer} na naczepie)`;
+    return `czeka na palety dostawy ${eq.putawayAppointmentId}`;
+  }
+  return 'brak pracy';
 }
 
 /** Ręczne owijanie palety wysyłkowej folią na polu (s). */
@@ -307,6 +359,8 @@ function detour(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, bl
 
 /** Ile reach trucków naraz może mieć pracę w jednej wąskiej alei (jeden w środku, jeden w kolejce). */
 const MAX_PER_AISLE = 2;
+/** Uzupełnianie i pełna paleta na wysyłkę: jeden reach truck w alei (2.12, zasada użytkownika). */
+const MAX_REPLENISH_PER_AISLE = 1;
 
 /**
  * Ile wózków naraz (dowolnego typu) może mieć pracę w jednej wąskiej alei. Zadanie, które

@@ -75,6 +75,27 @@ Hala klasy A o powierzchni ok. 40 000 m² i wysokości 12 m w świetle, z przep�
 | Wysyłki dziennie | ok. 100 tras do sklepów |
 | Załoga na zmianę | 80–120 osób, praca na 3 zmiany |
 
+### Cel wydajności (2.12.2026)
+
+**Cel: średnio ok. 2000 palet na dobę na przyjęciu i tyle samo na wysyłce** (ok. 60 TIR-ów dostaw, ok. 110 tras po 18–19 palet). Dziś gra jedzie na ok. 520 palet (¼ hali), więc cel to `?ruch=4`.
+
+- **Skąd:** rezerwa ma ok. 24 600 miejsc (80% zapełnienia = ok. 19 700 palet). Dane użytkownika dla takiej hali: 1400–2800 palet na dobę (42–85 TIR-ów). To 7–14 dni zapasu – typowe dla centrum dystrybucyjnego FMCG.
+- **Dlaczego 2000, a nie 2300** (na tyle policzony jest zapas startowy): poniedziałek ×1,25 i losowe ±10% dają przy średniej 2000 najwyżej ok. 2750 palet, pod górną granicą 2800. Zostaje zapas na sezon i zakłócenia.
+- **Kolejność prac:** najpierw proces (podstrefy, doki WZ), potem flota i ludzie pod cel, na końcu ruch wózków.
+
+**Próba sufitu (2.12, pełna obsada 6 RT / 4 PT / 18 KP, automat, 72 h):** ×1,25 wszystko na czas; ×1,5 na seedzie 3 na czas, na seedzie 5 trasy się spóźniają i zaległość rośnie. Sufit ok. 45–50 tys. kartonów (700–850 palet wysyłki) na dobę. Wąskie gardło: **podstrefa A1** (najszybszy towar, limit 3 KP) – czeka w niej 130–160 kompletacji, a reszta KP stoi; KP zajęte ok. 50% doby, RT ok. 60%. Przy ×2 i ×3 symulacja zwalnia z godziny na godzinę (błąd wydajności do znalezienia).
+
+**Wydajność grup przy 100% obłożenia** (tempo z próby ×1 – godziny z zadaniem, z dojazdami; 22,5 h pracy wózka na dobę):
+
+| Grupa | Tempo | Max na dobę | Potrzeba przy 2000 palet (85% obłożenia) |
+|---|---|---|---|
+| Kompletacja (18 KP) | 244 kartony / h | ok. 99 tys. kartonów (×2,8) | ok. 30 KP na zmianę |
+| Reach trucki (6 RT) | 6,7 min na paletę przyjęcia (z jej uzupełnieniem) | ok. 1200 palet (×2,3) | ok. 12 RT |
+| Paleciaki (4 PT) | ok. 104 palety / h | ponad 4000 palet | 4–6 (tyle, ile TIR-ów naraz pod rampą) |
+| Biuro (3 osoby) | ok. 20 min na trasę | ok. 200 tras | 2–3 na zmianę |
+| Brama | 4 TIR-y / h, 6–22 | 64 TIR-y | wystarczy na średnią, w poniedziałek za mało |
+| Doki WZ (24) | trasa trzyma dok ok. 12 h (od puszczenia fali) | szczyt już dziś 22 z 24 | dok tylko do załadunku, pola odkładcze osobno |
+
 ### Strefy hali
 
 | Strefa | Rola |
@@ -200,7 +221,7 @@ Na później: gdy aleja robocza ma co najmniej 3,5 m szerokości, wózek komplet
 2. **Plac i dok:** TIR dostaje dok od dyspozytora placu albo od gracza (patrz wyżej). Na naczepie (lokacja `PZ-03`, 33 palety) pojawiają się palety z nowymi SSCC i świeżą partią.
 3. **Rozładunek:** paleciak przypisany do TIR-a (patrz 5c-2) zdejmuje palety na pas buforowy przed dokiem (36 miejsc na podłodze, od strony naczepy: jeden ładunek i mały zapas), najpierw od strony alei głównej.
 4. **Kontrola:** stanowisko przy doku, jedna paleta naraz, ok. 45 s (skan, porównanie z awizem, etykieta). Rozbieżności i uszkodzenia dojdą w etapie 11 (realizm).
-5. **Rozlokowanie** (`wms/putaway.ts`): WMS wskazuje rezerwę według reguł stref (chemia w C, klasa A w A, reszta w B) możliwie blisko lokacji kompletacyjnej SKU. **Miejsce wskazuje w chwili, gdy reach truck bierze paletę** (jak terminal po skanie palety; zmiana 30.11 w etapie 10b): pomija aleje, w których już pracują 2 reach trucki albo komplet wózków, i bierze następną najbliższą; gdy wszystkie pasujące są zajęte, wybiera jak zwykle i zadanie czeka na aleję. Do tej chwili zadanie ma tylko podgląd miejsca – bez rezerwacji, a podglądy palet się nie nakładają. *Wcześniej WMS liczył też zadania czekające w kolejce, więc dostawa rozłaziła się po 2 palety na aleję, coraz dalej od kompletacji (wypatrzył użytkownik).* Paletę odwozi reach truck. Gdy nie ma miejsca, paleta czeka w buforze, a gracz dostaje komunikat.
+5. **Rozlokowanie** (`wms/putaway.ts`): WMS wskazuje rezerwę według reguł stref (chemia w C, klasa A w A, reszta w B) możliwie blisko lokacji kompletacyjnej SKU. **Miejsce wskazuje w chwili, gdy reach truck bierze paletę** (jak terminal po skanie palety; zmiana 30.11 w etapie 10b): ta sama aleja co miejsce kompletacji, a gdy w niej nie ma miejsca – sąsiednia, potem dalej. **Od 2.12 (zasady użytkownika) zajętości alei nie patrzy i rozlokowanie nie ma limitu alei** (ani 2 reach trucków, ani 3 wózków w ogóle) – dostawa się nie rozprasza, a korek w alei to ryzyko gracza, który przydziela wózki. *Wcześniej WMS omijał aleję z 2 RT i towar się rozłaził.* **Automat** dzieli reach trucki z rolą rozlokowania po równo między dostawy z paletami, według kolejności przyjazdu (przy 6 RT: 1 dostawa – wszystkie, 2 – po 3, 3 – po 2, 4 – 2+2+1+1, 6 – po jednym, dalsze czekają; najpóźniejsze najdłużej). Wózek zmienia dostawę tylko bez palety na widłach i bierze palety tylko swojej dostawy; uzupełnianie ma pierwszeństwo. Ręcznie gracz przydziela, jak chce. Do tej chwili zadanie ma tylko podgląd miejsca – bez rezerwacji, a podglądy palet się nie nakładają. *Wcześniej WMS liczył też zadania czekające w kolejce, więc dostawa rozłaziła się po 2 palety na aleję, coraz dalej od kompletacji (wypatrzył użytkownik).* Paletę odwozi reach truck. Gdy nie ma miejsca, paleta czeka w buforze, a gracz dostaje komunikat.
 6. **Odjazd:** po sprawdzeniu wszystkich palet ok. 10 min na dokumenty PZ, potem dok się zwalnia.
 
 Priorytety zadań: uzupełnianie 3, rozładunek 2, rozlokowanie 1, ręczne przeniesienia 0. Gracz może wskazać wózek do ręcznego przeniesienia, a zadanie czeka wtedy na ten wózek.
@@ -213,7 +234,8 @@ Priorytety zadań: uzupełnianie 3, rozładunek 2, rozlokowanie 1, ręczne przen
 - **Fale:** fala to trasy jednej fali kontraktu (poranna, dzienna, wieczorna) z jednego dnia. Automat puszcza ją w chwili spływu zamówień. W trybie ręcznym (zakładka „Wysyłki”) fala czeka na gracza.
 - **Pojedyncza trasa:** gracz może puścić jedną trasę bez reszty fali („Puść trasę”, np. pilną albo żeby zająć wolnych kompletatorów). Towar rezerwuje się w chwili puszczenia, więc przed trasami fali, które jeszcze czekają. Fala z częścią tras puszczonych ma status „Część tras puszczona”; „Puść resztę” (i automat o godzinie fali) puszcza tylko trasy, które czekają.
 - **Wstrzymanie trasy:** „Wstrzymaj kompletację” – kompletatorzy nie biorą niezaczętych palet trasy (ani reach trucki pełnych palet), a zaczęte (także stojące na P&D) jadą do końca. „Wznów” przywraca kolejkę.
-- **Dok i pole odkładcze:** puszczona trasa dostaje wolny dok WZ, a pas przed nim (36 miejsc na podłodze – jedna naczepa i zapas, strefa adresowa `WZ`, jeden tor jak w buforze przyjęć) jest jej polem odkładczym. Gdy wszystkie doki są zajęte, trasa czeka.
+- **Dok i pole odkładcze:** puszczona trasa dostaje wolny dok WZ, a pas przed nim (36 miejsc na podłodze – jedna naczepa i zapas, strefa adresowa `WZ`, jeden tor jak w buforze przyjęć) jest jej polem odkładczym. Gdy wszystkie doki są zajęte, trasa czeka. **Oddanie pola (2.12, obserwacja użytkownika):** załadowana trasa z pustym polem (nikt nic na nie nie wiezie) oddaje pole, choć jej TIR stoi jeszcze pod rampą z dokumentami – pole dostaje kolejna trasa i kompletuje na nie, a jej TIR czeka na parkingu, aż tamten odjedzie (komunikat „pod dokiem stoi jeszcze TIR trasy …”). *Wcześniej trasa trzymała dok średnio ok. 12 h, a samo pole stało puste w czasie dokumentów.*
+- **Limity alei dla wózków (2.12):** uzupełnianie i pełna paleta na wysyłkę – najwyżej 1 reach truck w alei (było 2); przeniesienie – 2; ogólnie najwyżej 3 wózki dowolnego typu z pracą w alei (kompletujący liczy się w alejach, w których ma jeszcze przystanki) – chroni przed zakleszczeniem w koło; rozlokowania nie dotyczy żaden. **Karta wózka** pokazuje, dlaczego wolny wózek stoi: „aleja A-03 pełna (KP-04, RT-02)”, „w alei B-12 pracuje już RT-05”, „czeka na wolne P&D przed podstrefą A2”, „czeka na kontrolę palet dostawy …”.
 - **Alokacja** (`wms/allocation.ts`): przy puszczeniu fali WMS rezerwuje dla każdej linii kartony ze stanu magazynu (półki kompletacyjne i rezerwa; palety w przyjęciu jeszcze się nie liczą), od trasy o najwcześniejszym cut-off. Zarezerwowanego towaru nie weźmie inne zamówienie. Czego nie ma, to od razu „brak w magazynie” – widać to w chwili puszczenia fali. Co 2 min WMS dokłada alokację liniom z brakiem, jeśli towar doszedł (np. z dostawy); w trwającej kompletacji dołożone kartony idą do dobrania. Kompletacja planuje tylko zaalokowane kartony.
 - **Odjazd (tymczasowo, do etapu 7):** o cut-off trasa odjeżdża sama. Czeka tylko na palety już w drodze na pole, niezaczęta kompletacja przepada. Czego nie zebrano, zostaje w zamówieniu jako „nie pojechało”, z przyczyną: **brak w magazynie** (towaru nie było – sprawa klienta i dostawcy), **brak na półce** (czekało na dobranie, uzupełnianie nie zdążyło), **nie zdążyli** (towar był, kompletacji nikt nie skończył). Dwie ostatnie to wina magazynu – pod nie podepnie się ekonomia (kary, wskaźnik OTIF, etap 9).
 - **Okno „Wysyłki”:** linie zamówienia nazywamy dla gracza „produktami” (podpowiedź wyjaśnia, że to linie). Przy trasie i w podsumowaniu dnia: brak w magazynie, do dobrania i „nie pojechało” z przyczynami. Klik w trasę rozwija sklepy, a klik w sklep z brakami – listę produktów: nazwa, zebrano/zamówiono, czego brakuje i dlaczego.

@@ -289,7 +289,18 @@ describe('dzień przyjęć z całą flotą', () => {
     }
     const closed = Object.values(world.appointments).filter((a) => a.status === 'closed');
     expect(closed.length).toBeGreaterThanOrEqual(3);
-    for (const a of closed) for (const id of a.palletIds) expect(world.pallets[id].status).toBe('stored');
+    // Wózki dzielą się po równo między dostawy (2.12), więc dostawa po odjeździe TIR-a może mieć jeszcze
+    // palety w buforze – ale żadna nie utknęła: każda czeka w buforze z zadaniem rozlokowania.
+    const tasked = new Set(Object.values(world.tasks).flatMap((t) => (t.type === 'putaway' && t.status !== 'done' && t.status !== 'cancelled' && t.palletId ? [t.palletId] : [])));
+    let stored = 0;
+    let total = 0;
+    for (const a of closed)
+      for (const id of a.palletIds) {
+        total++;
+        if (world.pallets[id].status === 'stored') stored++;
+        else expect(tasked.has(id)).toBe(true);
+      }
+    expect(stored / total).toBeGreaterThan(0.8);
     expect(aisleConflicts).toBe(0);
     expect(longestWait).toBeLessThan(600);
   }, 120000);

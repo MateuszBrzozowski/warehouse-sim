@@ -10,7 +10,7 @@
 import { manned, manualSeconds, operatorOf } from './staff';
 import type { ChangeTracker, System } from '../engine';
 import { bookInbound } from '../economy/ledger';
-import type { Equipment, Id, InboundAppointment, Location, Pallet, WorldState } from '../model/types';
+import type { Equipment, Id, InboundAppointment, Location, Pallet, SimTime, WorldState } from '../model/types';
 import type { Rng } from '../rng';
 import { addDays, dateAt, readClock, SECONDS_PER_DAY } from '../time';
 import { generateDayAppointments, DEFAULT_INBOUND_CONFIG, MAX_TRUCKS_PER_HOUR, type InboundConfig } from '../worldgen/appointments';
@@ -18,8 +18,8 @@ import { cartonsPerPallet, palletHeightFor, palletWeightFor } from '../worldgen/
 import { makeSscc } from '../worldgen/sscc';
 import { choosePutawayLocation } from '../wms/putaway';
 import { doesTask } from '../wms/roles';
-import { releasePutawayTrucks } from './putawayManual';
-import { cancelTask, createMoveTask, palletInTask } from './tasks';
+import { balancePutawayTrucks, releasePutawayTrucks } from './putawayManual';
+import { cancelTask, createMoveTask, palletsInActiveTasks } from './tasks';
 import type { CommandResult } from './yard';
 
 /** Kontrola jednej palety: skan SSCC, porównanie z awizem, data ważności, etykieta. */
@@ -27,21 +27,29 @@ export const CHECK_SECONDS = 45;
 /** Dokumenty PZ i podpis kierowcy, zanim TIR zwolni dok. */
 export const PAPERWORK_SECONDS = 10 * 60;
 
+/** Co ile sekund paleta bez miejsca w rezerwie szuka go ponownie. */
+export const NO_PLACE_RETRY_S = 60;
+
 export function createInboundSystem(config: InboundConfig = DEFAULT_INBOUND_CONFIG): System {
   const warnedNoPlace = new Set<Id>();
+  // Paleta bez miejsca w rezerwie szuka go ponownie co NO_PLACE_RETRY_S, nie co krok (przy dużym ruchu to setki palet).
+  const noPlaceAt = new Map<Id, SimTime>();
 
   return (world, ctx) => {
     planDay(world, ctx.rng, config);
     noticeGateOpening(world, ctx.changes);
     releasePalletTrucks(world);
     releasePutawayTrucks(world, ctx.changes);
+    balancePutawayTrucks(world);
     assignPalletTrucks(world);
     cancelOrphanUnloads(world, ctx.changes);
 
+    // Jedno przejście po zadaniach na krok: które palety już mają zadanie (wcześniej – przejście na każdą paletę).
+    const inTask = palletsInActiveTasks(world);
     const list = Object.values(world.appointments).sort((a, b) => a.eta - b.eta || (a.id < b.id ? -1 : 1));
     for (const a of list) {
       if (a.status === 'unloading') {
-        if (palletTrucksOf(world, a.id).length > 0) createUnloadTasks(world, a, ctx.changes);
+        if (palletTrucksOf(world, a.id).length > 0) createUnloadTasks(world, a, ctx.changes, inTask);
         if (a.unloadedAt == null && a.palletIds.length > 0 && a.dockId && world.locations[a.dockId]?.palletIds.length === 0) a.unloadedAt = world.time;
         runCheck(world, a, ctx.changes);
         const done = a.palletIds.every((id) => world.pallets[id]?.status !== 'inbound');
@@ -55,7 +63,7 @@ export function createInboundSystem(config: InboundConfig = DEFAULT_INBOUND_CONF
           if (world.manual?.paperwork) ctx.changes.notice(`Dostawa ${a.id} (dok ${a.dockId}) sprawdzona – czeka na dokumenty PZ.`);
         }
       }
-      if (a.status === 'unloading' || a.status === 'checked' || a.status === 'closed') createPutawayTasks(world, a, ctx.changes, warnedNoPlace);
+      if (a.status === 'unloading' || a.status === 'checked' || a.status === 'closed') createPutawayTasks(world, a, ctx.changes, warnedNoPlace, inTask, noPlaceAt);
     }
   };
 }
@@ -258,15 +266,16 @@ export function bufferSpots(world: WorldState, dockNumber: number): Location[] {
 }
 
 /** Rozładunek: każda paleta na naczepie bez zadania dostaje zadanie dla paleciaka do wolnego miejsca w buforze. */
-function createUnloadTasks(world: WorldState, a: InboundAppointment, changes: ChangeTracker): void {
+function createUnloadTasks(world: WorldState, a: InboundAppointment, changes: ChangeTracker, inTask: Set<Id>): void {
   const trailer = a.dockId ? world.locations[a.dockId] : undefined;
   if (!trailer) return;
   const spots = bufferSpots(world, trailer.aisle).filter((l) => l.palletIds.length === 0 && !l.reservedByTaskId && !l.blocked);
   for (const palletId of trailer.palletIds) {
-    if (palletInTask(world, palletId)) continue;
+    if (inTask.has(palletId)) continue;
     const spot = spots.shift();
     if (!spot) return; // bufor pełny – reszta czeka na naczepie
-    createMoveTask(world, palletId, spot.id, changes, { type: 'unload', priority: 2, equipment: 'palletTruck', appointmentId: a.id });
+    const r = createMoveTask(world, palletId, spot.id, changes, { type: 'unload', priority: 2, equipment: 'palletTruck', appointmentId: a.id });
+    if (r.ok) inTask.add(palletId);
   }
 }
 
@@ -366,16 +375,26 @@ function runCheck(world: WorldState, a: InboundAppointment, changes: ChangeTrack
 }
 
 /** Rozlokowanie: sprawdzona paleta w buforze dostaje zadanie dla reach trucka do lokacji wskazanej przez WMS. */
-function createPutawayTasks(world: WorldState, a: InboundAppointment, changes: ChangeTracker, warned: Set<Id>): void {
+function createPutawayTasks(
+  world: WorldState,
+  a: InboundAppointment,
+  changes: ChangeTracker,
+  warned: Set<Id>,
+  inTask: Set<Id>,
+  noPlaceAt: Map<Id, SimTime>,
+): void {
   let previews: Set<Id> | null = null;
   for (const id of a.palletIds) {
     const p = world.pallets[id];
-    if (!p || p.status !== 'checked' || !p.locationId || palletInTask(world, id)) continue;
+    if (!p || p.status !== 'checked' || !p.locationId || inTask.has(id)) continue;
     if (world.locations[p.locationId]?.type !== 'buffer') continue;
+    const triedAt = noPlaceAt.get(id);
+    if (triedAt !== undefined && world.time - triedAt < NO_PLACE_RETRY_S) continue;
     // Podglądy innych palet nie są rezerwacją – pomijamy je, żeby każda paleta miała swoje miejsce.
     previews ??= new Set(Object.values(world.tasks).flatMap((t) => (t.type === 'putaway' && t.status === 'open' && t.toLocationId ? [t.toLocationId] : [])));
-    const target = choosePutawayLocation(world, p, undefined, previews);
+    const target = choosePutawayLocation(world, p, previews);
     if (!target) {
+      noPlaceAt.set(id, world.time);
       if (!warned.has(id)) {
         warned.add(id);
         const name = p.skuId ? world.skus[p.skuId]?.name : id;
@@ -384,7 +403,9 @@ function createPutawayTasks(world: WorldState, a: InboundAppointment, changes: C
       continue;
     }
     // Cel to podgląd: WMS wskaże i zarezerwuje miejsce, gdy reach truck weźmie paletę (vehicles.ts).
-    createMoveTask(world, id, target.id, changes, { type: 'putaway', priority: 1, putawayOf: a.id, noReserve: true });
+    noPlaceAt.delete(id);
+    const r = createMoveTask(world, id, target.id, changes, { type: 'putaway', priority: 1, putawayOf: a.id, noReserve: true });
+    if (r.ok) inTask.add(id);
     previews.add(target.id);
   }
 }

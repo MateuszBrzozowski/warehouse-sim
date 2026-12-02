@@ -54,6 +54,17 @@ export function palletInTask(world: WorldState, palletId: Id): boolean {
   return Object.values(world.tasks).some((t) => isActive(t) && (t.palletId === palletId || t.mergeIntoPalletId === palletId));
 }
 
+/** Palety w aktywnych zadaniach naraz (jedno przejście po zadaniach zamiast jednego na każdą paletę). */
+export function palletsInActiveTasks(world: WorldState): Set<Id> {
+  const out = new Set<Id>();
+  for (const t of Object.values(world.tasks)) {
+    if (!isActive(t)) continue;
+    if (t.palletId) out.add(t.palletId);
+    if (t.mergeIntoPalletId) out.add(t.mergeIntoPalletId);
+  }
+  return out;
+}
+
 export type CreateTaskResult = { ok: true; task: Task } | { ok: false; reason: string };
 
 export interface TransportOptions {

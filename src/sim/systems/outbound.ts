@@ -95,6 +95,7 @@ export function createOutboundSystem(config: OutboundConfig = DEFAULT_OUTBOUND_C
         ctx.changes.notice(`Trasa ${r.id} (${r.name}) załadowana – czeka na dokumenty WZ.`);
       } else enqueuePaperwork(world, r.id, paperworkSeconds(r));
     }
+    releaseFields(world);
     assignLoaders(world, loadTasksByRoute(world));
     if (world.manual?.palletTrucks) noticeFreedPalletTrucks(world, busyPts, ctx.changes);
     for (const w of Object.values(world.waves)) {
@@ -527,6 +528,17 @@ function loadTasksByRoute(world: WorldState): Map<Id, Task[]> {
   return map;
 }
 
+/**
+ * Załadowana trasa oddaje pole odkładcze, gdy jest puste i nikt na nie nic nie wiezie
+ * (TIR może jeszcze czekać pod dokiem na dokumenty) – pole dostaje kolejna trasa (yard.freeOutboundDocks).
+ */
+function releaseFields(world: WorldState): void {
+  for (const r of Object.values(world.routes)) {
+    if (r.status !== 'released' || r.fieldReleased || r.loadedAt == null || !r.dockId) continue;
+    if (fieldSpots(world, r.dockId).every((l) => l.palletIds.length === 0 && !l.reservedByTaskId)) r.fieldReleased = true;
+  }
+}
+
 /** Pole trasy jest puste (wszystko na naczepie albo nic nie stoi). */
 function fieldEmpty(world: WorldState, route: Route): boolean {
   return !route.dockId || fieldSpots(world, route.dockId).every((l) => l.palletIds.length === 0);
@@ -701,7 +713,8 @@ function departRoute(world: WorldState, route: Route, changes: ChangeTracker): v
       trailer.palletIds = [];
       changes.location(trailer.id);
     }
-    for (const spot of fieldSpots(world, route.dockId)) {
+    // Oddane pole (fieldReleased) było puste i należy już do następnej trasy – jej palet nie ruszamy.
+    for (const spot of route.fieldReleased ? [] : fieldSpots(world, route.dockId)) {
       if (spot.palletIds.length === 0) continue;
       for (const id of spot.palletIds) {
         const p = world.pallets[id];

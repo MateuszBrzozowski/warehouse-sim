@@ -64,6 +64,8 @@ function describe(v: Equipment, task: Task | undefined, t: number): { text: stri
   if (!v.motion && v.checkingAppointmentId) return { text: `Kontroluje palety dostawy ${v.checkingAppointmentId}`, activity: 'work' };
   if (!v.motion) {
     const atHome = Math.hypot(v.x - v.home.x, v.y - v.home.y) < 0.5;
+    // Przyczyna postoju z przydziału zadań (2.12): „aleja A-03 pełna (KP-04, RT-02)”, „brak pracy”…
+    if (v.idleReason && v.idleReason !== 'brak pracy') return { text: `Stoi – ${v.idleReason}`, activity: 'wait' };
     return { text: atHome ? 'Wolny – na postoju' : 'Wolny', activity: 'idle' };
   }
   const s = sampleMotion(v.motion, t);

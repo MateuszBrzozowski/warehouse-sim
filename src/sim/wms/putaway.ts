@@ -58,51 +58,23 @@ export function invalidatePickIndex(world: WorldState): void {
   cache.delete(world.locations);
 }
 
-/** Aleja zajęta pracą wózków – tu WMS nie kieruje nowej palety (strefa + numer alei). */
-export type AisleBusy = (zone: string, aisle: number) => boolean;
-
 /**
  * Najlepsza wolna lokacja w rezerwie dla palety albo null, gdy nigdzie się nie mieści.
  *
- * WMS (jak prawdziwy) wskazuje miejsce w chwili, gdy reach truck bierze paletę – patrzy wtedy,
- * gdzie wózki naprawdę pracują (`busy`). Aleje zajęte pomija i bierze następną najbliższą
- * kompletacji; gdy wszystkie pasujące są zajęte, wybiera jak zwykle (zadanie poczeka na aleję).
- * Bez `busy` – podgląd: aleje, w których pracują już PUTAWAYS_PER_AISLE reach trucki.
+ * Zasada (2.12, z użytkownikiem): WMS zna miejsce kompletacji towaru i kładzie paletę w tej samej
+ * alei, możliwie blisko niego; gdy w alei nie ma miejsca – w sąsiedniej, potem dalej. Zajętości
+ * alei przez wózki nie patrzy (dawniej omijał aleję z dwoma reach truckami i dostawa się rozłaziła) –
+ * korek w alei to fizyka i ryzyko gracza, który przydziela wózki. `taken` – podglądy innych palet.
  */
-export function choosePutawayLocation(world: WorldState, pallet: Pallet, busy?: AisleBusy, taken?: Set<Id>): Location | null {
+export function choosePutawayLocation(world: WorldState, pallet: Pallet, taken?: Set<Id>): Location | null {
   const sku = pallet.skuId ? world.skus[pallet.skuId] : undefined;
   if (!sku) return null;
   const index = indexFor(world);
   const pick = index.pickBySku.get(sku.id)?.[0];
   if (!pick) return null;
-  const isBusy = busy ?? workingAisles(world);
-  const order = searchOrder(sku, pick, index.zoneAisles);
-  const open = order.filter((k) => {
-    const [zone, n] = k.split('-');
-    return !isBusy(zone, Number(n));
-  });
-  return bestIn(open, index, pallet, sku, pick, taken) ?? bestIn(order, index, pallet, sku, pick, taken);
+  return bestIn(searchOrder(sku, pick, index.zoneAisles), index, pallet, sku, pick, taken);
 }
 
-/** Ile reach trucków naraz może pracować w alei, zanim WMS (podgląd) zacznie wskazywać inne. */
-export const PUTAWAYS_PER_AISLE = 2;
-
-/** Aleje, w których pracuje już PUTAWAYS_PER_AISLE reach trucków (zadania w trakcie, cel albo źródło). */
-function workingAisles(world: WorldState): AisleBusy {
-  const count = new Map<string, number>();
-  for (const t of Object.values(world.tasks)) {
-    if (t.status !== 'inProgress' || t.requires.equipment !== 'reachTruck') continue;
-    const keys = new Set<string>();
-    for (const id of [t.fromLocationId, t.toLocationId]) {
-      const l = id ? world.locations[id] : undefined;
-      if (l && (l.type === 'reserve' || l.type === 'pick')) keys.add(`${l.zone}-${l.aisle}`);
-    }
-    for (const k of keys) count.set(k, (count.get(k) ?? 0) + 1);
-  }
-  return (zone, aisle) => (count.get(`${zone}-${aisle}`) ?? 0) >= PUTAWAYS_PER_AISLE;
-}
-
-/** `taken` – miejsca z podglądu innych palet (bez rezerwacji), żeby podglądy się nie nakładały. */
 function bestIn(order: string[], index: PutawayIndex, pallet: Pallet, sku: Sku, pick: Location, taken?: Set<Id>): Location | null {
   for (const key of order) {
     let best: Location | null = null;

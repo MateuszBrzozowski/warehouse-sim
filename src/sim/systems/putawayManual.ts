@@ -65,9 +65,56 @@ export function backToReplenishing(e: Equipment): string[] | null {
   return saved;
 }
 
-/** Czy reach truck może wziąć to zadanie przy rozlokowaniu ręcznym (wołane w przydziale zadań). */
+/**
+ * Automat rozlokowania (2.12, zasady z użytkownikiem): reach trucki z rolą rozlokowania dzielą się
+ * po równo między dostawy z paletami do rozlokowania, według kolejności przyjazdu.
+ * 1 dostawa – wszystkie, 2 – po 3, 3 – po 2, 4 – 2+2+1+1, 6 – po jednym (przy 6 RT); dalsze dostawy
+ * czekają, a najpóźniejsze czekają najdłużej. Wózek przechodzi do innej dostawy tylko wtedy, gdy nie
+ * wiezie palety (skończył bieżącą) – nikt nie zostawia roboty w połowie. Uzupełnianie ma pierwszeństwo:
+ * przydzielony wózek z rolą uzupełniania bierze pilne uzupełnienia przed paletami swojej dostawy.
+ */
+export function balancePutawayTrucks(world: WorldState): void {
+  if (world.manual?.putaway) return;
+  const pool = Object.values(world.equipment)
+    .filter((e) => e.type === 'reachTruck' && manned(world, e) && doesTask(e, 'putaway'))
+    .sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (pool.length === 0) return;
+  const arrived = (a: InboundAppointment) => a.arrivedAt ?? a.eta;
+  const deliveries = Object.values(world.appointments)
+    .filter((a) => a.status !== 'atDock' && hasPalletsToPutAway(world, a))
+    .sort((a, b) => arrived(a) - arrived(b) || (a.id < b.id ? -1 : 1));
+  // Cel: równy podział między pierwsze dostawy (tyle, ile jest wózków); nadwyżka – najwcześniejszym.
+  const n = Math.min(deliveries.length, pool.length);
+  const target = new Map<Id, number>();
+  deliveries.slice(0, n).forEach((a, i) => target.set(a.id, Math.floor(pool.length / n) + (i < pool.length % n ? 1 : 0)));
+  const count = new Map<Id, number>();
+  for (const e of pool) if (e.putawayAppointmentId) count.set(e.putawayAppointmentId, (count.get(e.putawayAppointmentId) ?? 0) + 1);
+  // Dostawa, która ma więcej niż cel (albo jest poza podziałem), oddaje wolne wózki.
+  const over = (id: Id | null | undefined) => !id || (count.get(id) ?? 0) > (target.get(id) ?? 0);
+  for (const e of pool) {
+    if (e.taskId || !over(e.putawayAppointmentId)) continue;
+    // Gdzie najbardziej brakuje (cel − przydzieleni), przy remisie – kto przyjechał wcześniej.
+    let best: Id | null = null;
+    let bestGap = 0;
+    for (const a of deliveries.slice(0, n)) {
+      const gap = (target.get(a.id) ?? 0) - (count.get(a.id) ?? 0);
+      if (gap > bestGap) {
+        best = a.id;
+        bestGap = gap;
+      }
+    }
+    if (!best) continue;
+    if (e.putawayAppointmentId) count.set(e.putawayAppointmentId, (count.get(e.putawayAppointmentId) ?? 0) - 1);
+    e.putawayAppointmentId = best;
+    count.set(best, (count.get(best) ?? 0) + 1);
+  }
+}
+
+/** Czy reach truck może wziąć to zadanie (rozlokowanie ręczne albo automat z podziałem na dostawy). */
 export function putawayAllows(world: WorldState, eq: Equipment, task: { type: string; putawayOf?: Id; preferredVehicleId?: Id }): boolean {
-  if (!world.manual?.putaway || eq.type !== 'reachTruck' || task.preferredVehicleId) return true;
+  if (eq.type !== 'reachTruck' || task.preferredVehicleId) return true;
+  // Automat: paletę dostawy wozi tylko wózek do niej przydzielony; inna praca (uzupełnianie) bez zmian.
+  if (!world.manual?.putaway) return task.type !== 'putaway' || eq.putawayAppointmentId === task.putawayOf;
   // Rozlokowanie tylko z dostawy, do której przydzielił go gracz…
   if (task.type === 'putaway') return !!eq.putawayAppointmentId && eq.putawayAppointmentId === task.putawayOf;
   // …a przydzielony nie bierze innej pracy automatu (przydział gracza jest nienaruszalny).
