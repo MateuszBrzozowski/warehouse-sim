@@ -10,7 +10,7 @@ import type { Candidate, DayBook, Equipment, GateMode, Id, ManualControl, Inboun
 import type { Speed } from './engine';
 
 export type SimCommand =
-  | { type: 'init'; seed: number }
+  | { type: 'init'; seed: number; auto?: boolean }
   | { type: 'setPaused'; paused: boolean }
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'movePallet'; palletId: Id; toLocationId: Id; vehicleId?: Id }

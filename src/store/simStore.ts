@@ -189,4 +189,5 @@ worker.onmessage = (event: MessageEvent<SimEvent>) => {
 // Seed z adresu (?seed=123) ułatwia odtworzenie konkretnej gry przy debugowaniu.
 const seedParam = Number(new URLSearchParams(location.search).get('seed'));
 const seed = Number.isFinite(seedParam) && seedParam > 0 ? seedParam : Date.now() % 2 ** 31;
-send({ type: 'init', seed });
+// ?debug: start z pełnym automatem (schowany przed graczem, zostaje do prób i debugowania).
+send({ type: 'init', seed, auto: new URLSearchParams(location.search).has('debug') });

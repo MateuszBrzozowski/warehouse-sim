@@ -194,10 +194,13 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       hireInitialStaff(world);
       prepareGameStart(world);
       // Gra gracza: portier czeka na decyzje gracza (automat schowany – testy i próby jadą na nim).
-      world.gateMode = 'parkAll'; // start: portier wpuszcza wszystkich na parking (gracz może przełączyć na „ręcznie”)
-      world.dispatchMode = 'manual';
-      world.manual = { palletTrucks: true, check: true, paperwork: true, putaway: true, replenish: true, picking: true, crew: true };
-      world.waveMode = 'manual';
+      // Z ?debug wszystko zostaje na automacie (domyślne wartości świata).
+      if (!cmd.auto) {
+        world.gateMode = 'parkAll'; // start: portier wpuszcza wszystkich na parking (gracz może przełączyć na „ręcznie”)
+        world.dispatchMode = 'manual';
+        world.manual = { palletTrucks: true, check: true, paperwork: true, putaway: true, replenish: true, picking: true, crew: true };
+        world.waveMode = 'manual';
+      }
       const graph = buildLayoutGraph(world.layout);
       // Kolejność podsystemów: zdarzenia i WMS (przyjęcia, wysyłki, uzupełnianie, demo tworzą zadania) → wózki → ekonomia.
       engine = new Engine(world, [
