@@ -101,6 +101,8 @@ const DOCK_STAGE_COLORS: Record<DockStage, string> = { C: '#9aa3ad', R: '#16357a
 /** Palety w pasie bufora: czeka na kontrolę (fiolet), sprawdzona – czeka na rozlokowanie (zieleń). */
 const BUFFER_CHECK_COLOR = '#8e44ad';
 const BUFFER_PUTAWAY_COLOR = '#22a045';
+/** Reach truck już jedzie po paletę (rozlokowanie w trakcie). */
+const BUFFER_TAKEN_COLOR = '#c8ced6';
 /** Jedno miejsce na paletę w pasie bufora (m). */
 export interface BufferSpot {
   x: number;
@@ -164,6 +166,7 @@ export class HallRenderer {
   private readonly bufferMarks = new Graphics();
   private bufferCheck: BufferSpot[] = [];
   private bufferPutaway: BufferSpot[] = [];
+  private bufferTaken: BufferSpot[] = [];
   /** Doki, przy których TIR czeka na decyzję gracza o dokumentach (etap 10a) – migają. */
   private readonly dockAlerts = new Graphics();
   private dockAlertIds: Id[] = [];
@@ -393,9 +396,10 @@ export class HallRenderer {
   }
 
   /** Palety w pasach bufora przyjęć (2.12): miejsca z paletą do kontroli i z paletą do rozlokowania. */
-  setBufferMarks(check: BufferSpot[], putaway: BufferSpot[]): void {
+  setBufferMarks(check: BufferSpot[], putaway: BufferSpot[], taken: BufferSpot[] = []): void {
     this.bufferCheck = check;
     this.bufferPutaway = putaway;
+    this.bufferTaken = taken;
     this.redrawBufferMarks();
   }
 
@@ -406,6 +410,7 @@ export class HallRenderer {
     };
     mark(this.bufferCheck, BUFFER_CHECK_COLOR);
     mark(this.bufferPutaway, BUFFER_PUTAWAY_COLOR);
+    mark(this.bufferTaken, BUFFER_TAKEN_COLOR);
   }
 
   private yardState: YardState = { appointments: [], routes: [], trailerPallets: {}, closedDocks: [], selectedAppointmentId: null, seed: 0 };
