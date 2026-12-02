@@ -92,6 +92,31 @@ const TRUCK_DARK = '#3a3f47';
 const PALLET_COLOR = '#b07d4f';
 const ROUTE_COLOR = '#2f6fdf';
 const SELECTED_ROUTE_COLOR = '#f2a93b';
+/**
+ * Etap dostawy na doku PZ (2.12): kolor kwadratu doku i litera przy numerze.
+ * C – TIR czeka na rozładunek, R – rozładunek, K – kontrola, P – dokumenty PZ.
+ */
+type DockStage = 'C' | 'R' | 'K' | 'P';
+const DOCK_STAGE_COLORS: Record<DockStage, string> = { C: '#9aa3ad', R: '#16357a', K: '#8e44ad', P: '#e6b800' };
+/** Palety w pasie bufora: czeka na kontrolę (fiolet), sprawdzona – czeka na rozlokowanie (zieleń). */
+const BUFFER_CHECK_COLOR = '#8e44ad';
+const BUFFER_PUTAWAY_COLOR = '#22a045';
+/** Jedno miejsce na paletę w pasie bufora (m). */
+export interface BufferSpot {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function dockStageOf(a: InboundAppointment): DockStage | null {
+  if (!a.dockId) return null;
+  if (a.status === 'atDock') return 'C';
+  if (a.status === 'unloading') return a.unloadedAt ? 'K' : 'R';
+  if (a.status === 'checked') return 'P';
+  return null;
+}
+
 /** Dwa kliknięcia w wózek w tym czasie (ms) to dwuklik. */
 const DOUBLE_CLICK_MS = 400;
 
@@ -133,6 +158,12 @@ export class HallRenderer {
   private trafficView: TrafficView | null = null;
   private readonly yardFloor = new Graphics();
   private readonly dockState = new Graphics();
+  private dockStages = new Map<Id, DockStage>();
+  /** Numery doków (podpisy) – przy PZ dochodzi litera etapu. */
+  private dockLabels = new Map<Id, { text: Text; number: number }>();
+  private readonly bufferMarks = new Graphics();
+  private bufferCheck: BufferSpot[] = [];
+  private bufferPutaway: BufferSpot[] = [];
   /** Doki, przy których TIR czeka na decyzję gracza o dokumentach (etap 10a) – migają. */
   private readonly dockAlerts = new Graphics();
   private dockAlertIds: Id[] = [];
@@ -205,6 +236,7 @@ export class HallRenderer {
       this.bays,
       this.subzoneLines,
       this.emptyPickMarks,
+      this.bufferMarks,
       this.highlight,
       this.putawayMarks,
       this.routes,
@@ -346,11 +378,34 @@ export class HallRenderer {
 
   /** Stan placu: TIR-y (z planem ruchu), ładunek na naczepach, zamknięte doki, zaznaczony TIR. */
   setYardState(state: YardState): void {
-    const docksChanged = state.closedDocks.join(',') !== this.yardState.closedDocks.join(',');
+    const stages = new Map<Id, DockStage>();
+    for (const a of state.appointments) {
+      const s = dockStageOf(a);
+      if (s) stages.set(a.dockId!, s);
+    }
+    const key = (m: Map<Id, DockStage>) => [...m].map(([d, s]) => `${d}:${s}`).sort().join(',');
+    const docksChanged = state.closedDocks.join(',') !== this.yardState.closedDocks.join(',') || key(stages) !== key(this.dockStages);
     this.yardState = state;
+    this.dockStages = stages;
     for (const a of state.appointments) if (a.truck) this.motionHistory.update(`truck:${a.id}`, a.truck.motion);
     for (const r of state.routes) if (r.truck) this.motionHistory.update(`truck:${r.id}`, r.truck.motion);
     if (docksChanged) this.redrawDockState();
+  }
+
+  /** Palety w pasach bufora przyjęć (2.12): miejsca z paletą do kontroli i z paletą do rozlokowania. */
+  setBufferMarks(check: BufferSpot[], putaway: BufferSpot[]): void {
+    this.bufferCheck = check;
+    this.bufferPutaway = putaway;
+    this.redrawBufferMarks();
+  }
+
+  private redrawBufferMarks(): void {
+    this.bufferMarks.clear();
+    const mark = (spots: BufferSpot[], color: string) => {
+      for (const r of spots) this.bufferMarks.rect(r.x + 0.1, r.y + 0.08, r.w - 0.2, r.h - 0.16).stroke({ width: 0.16, color });
+    };
+    mark(this.bufferCheck, BUFFER_CHECK_COLOR);
+    mark(this.bufferPutaway, BUFFER_PUTAWAY_COLOR);
   }
 
   private yardState: YardState = { appointments: [], routes: [], trailerPallets: {}, closedDocks: [], selectedAppointmentId: null, seed: 0 };
@@ -438,15 +493,21 @@ export class HallRenderer {
     }
   }
 
-  /** Zamknięte doki – szare. */
+  /** Zamknięte doki – szare, przekreślone. Doki PZ z TIR-em – kolor etapu i litera przy numerze. */
   private redrawDockState(): void {
     const g = this.dockState;
     g.clear();
     if (!this.layout) return;
     for (const d of this.layout.docks) {
-      if (!this.yardState.closedDocks.includes(d.id)) continue;
-      g.rect(d.x, d.y, d.w, d.h).fill({ color: '#8a8f98' });
-      g.moveTo(d.x, d.y).lineTo(d.x + d.w, d.y + d.h).stroke({ width: 0.25, color: '#ffffff' });
+      const stage = this.dockStages.get(d.id);
+      const label = this.dockLabels.get(d.id);
+      if (label) label.text.text = stage ? `${label.number} ${stage}` : String(label.number);
+      if (this.yardState.closedDocks.includes(d.id)) {
+        g.rect(d.x, d.y, d.w, d.h).fill({ color: '#8a8f98' });
+        g.moveTo(d.x, d.y).lineTo(d.x + d.w, d.y + d.h).stroke({ width: 0.25, color: '#ffffff' });
+      } else if (stage) {
+        g.rect(d.x, d.y, d.w, d.h).fill({ color: DOCK_STAGE_COLORS[stage] });
+      }
     }
   }
 
@@ -646,8 +707,9 @@ export class HallRenderer {
     this.redrawSkuMarks();
     this.redrawEmptyPicks();
     this.redrawYard();
-    this.redrawDockState();
     this.buildLabels();
+    this.redrawDockState(); // po podpisach – litera etapu przy numerze doku
+    this.redrawBufferMarks();
     if (!this.userMovedCamera) this.fitToHall(false);
     else this.applyCamera();
   }
@@ -795,6 +857,7 @@ export class HallRenderer {
       t.anchor.set(0.5);
       this.labelLayer.addChild(t);
       this.labels.push({ text: t, wx, wy, minScale });
+      return t;
     };
 
     for (const a of this.layout.areas) {
@@ -828,8 +891,10 @@ export class HallRenderer {
     }
     // Podstrefy kompletacji: nazwa na lewo od ramki, na wysokości jej środka (klik – kto tam pracuje).
     for (const r of this.subzoneRects()) add(r.id, r.x - 2, r.y + r.h / 2, 0, 12, this.palette.muted, true);
+    this.dockLabels.clear();
     for (const d of this.layout.docks) {
-      add(String(d.number), d.x + d.w / 2, d.y + d.h / 2, DOCK_LABEL_MIN_SCALE, 10, '#ffffff', true);
+      const t = add(String(d.number), d.x + d.w / 2, d.y + d.h / 2, DOCK_LABEL_MIN_SCALE, 10, '#ffffff', true);
+      this.dockLabels.set(d.id, { text: t, number: d.number });
     }
     const yard = this.layout.yard;
     if (yard.bounds.w > 0) {

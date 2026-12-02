@@ -127,6 +127,40 @@ export function HallView() {
   const closedDocks = useSimStore((s) => s.snapshot?.closedDocks);
   const seed = useSimStore((s) => s.snapshot?.seed ?? 0);
   const selectedAppointmentId = useSelectionStore((s) => s.selectedAppointmentId);
+  // Palety w pasach bufora przyjęć (2.12): fiolet – czeka na kontrolę, zieleń – sprawdzona, czeka na
+  // rozlokowanie (bez obwódki, gdy reach truck już po nią jedzie). Liczone z palet dostaw, nie z całej hali.
+  const bufferKey = useMemo(() => {
+    if (!world) return '|';
+    const going = new Set(tasks.flatMap((t) => (t.type === 'putaway' && t.status === 'inProgress' && t.palletId ? [t.palletId] : [])));
+    const check = new Set<string>();
+    const put = new Set<string>();
+    for (const a of appointments) {
+      if (a.status === 'planned' || a.status === 'yard') continue;
+      for (const id of a.palletIds) {
+        const p = world.pallets[id];
+        const loc = p?.locationId ? world.locations[p.locationId] : undefined;
+        if (!p || !loc || loc.type !== 'buffer') continue;
+        if (p.status === 'inbound') check.add(loc.id);
+        else if (p.status === 'checked' && !going.has(id)) put.add(loc.id);
+      }
+    }
+    return `${[...check].sort().join(',')}|${[...put].sort().join(',')}`;
+  }, [world, tasks, appointments]);
+  useEffect(() => {
+    if (!world) return;
+    // Prostokąt jednego miejsca na palety: gniazdo podzielone na pozycje, środek z lokacji.
+    const rects = (ids: string) =>
+      (ids ? ids.split(',') : []).flatMap((id) => {
+        const loc = world.locations[id];
+        const bay = loc ? world.layout.bays[formatBayId(loc)] : undefined;
+        if (!loc || !bay) return [];
+        const w = bay.w / Math.max(1, bay.locationIds.length);
+        return [{ x: loc.x - w / 2, y: bay.y, w, h: bay.h }];
+      });
+    const [check, put] = bufferKey.split('|');
+    rendererRef.current?.setBufferMarks(rects(check), rects(put));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lokacje bufora się nie przesuwają; przeliczamy na zmianę stanu palet
+  }, [bufferKey, layout]);
   // Doki migają, gdy TIR czeka na decyzję gracza o dokumentach: dostawa sprawdzona bez zleconych PZ,
   // trasa załadowana bez zleconych WZ (biuro ręcznie, etap 10a).
   const manualPaperwork = useSimStore((s) => !!s.snapshot?.manual.paperwork);
