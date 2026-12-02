@@ -190,4 +190,13 @@ worker.onmessage = (event: MessageEvent<SimEvent>) => {
 const seedParam = Number(new URLSearchParams(location.search).get('seed'));
 const seed = Number.isFinite(seedParam) && seedParam > 0 ? seedParam : Date.now() % 2 ** 31;
 // ?debug: start z pełnym automatem (schowany przed graczem, zostaje do prób i debugowania).
-send({ type: 'init', seed, auto: new URLSearchParams(location.search).has('debug') });
+// ?ruch=1.5: skala ruchu (tras, towaru i dostaw), ?obsada=pelna: człowiek na każdym wózku na każdej zmianie.
+const params = new URLSearchParams(location.search);
+const scaleParam = Number(params.get('ruch'));
+send({
+  type: 'init',
+  seed,
+  auto: params.has('debug'),
+  trafficScale: Number.isFinite(scaleParam) && scaleParam > 0 ? scaleParam : 1,
+  fullCrew: params.get('obsada') === 'pelna',
+});

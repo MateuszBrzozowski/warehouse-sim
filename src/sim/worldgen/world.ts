@@ -8,7 +8,7 @@ import { createOrderPicker, createPalletTruck, createReachTruck } from '../syste
 import { DEFAULT_WAREHOUSE, type WarehouseConfig } from './config';
 import { DEFAULT_SKU_CONFIG, generateSkus, type SkuGenConfig } from './skus';
 import { DEFAULT_STOCK_CONFIG, generateInitialStock, type StockConfig } from './stock';
-import { DEFAULT_INBOUND_WINDOWS } from './appointments';
+import { DEFAULT_INBOUND_WINDOWS, scaledInboundWindows } from './appointments';
 import { generateContract } from './contract';
 import { generateWarehouse } from './warehouse';
 
@@ -24,8 +24,9 @@ export const DEFAULT_WORLDGEN: WorldGenConfig = {
   stock: DEFAULT_STOCK_CONFIG,
 };
 
-export function createInitialWorld(seed: number, config: WorldGenConfig = DEFAULT_WORLDGEN): WorldState {
+export function createInitialWorld(seed: number, config: WorldGenConfig = DEFAULT_WORLDGEN, trafficScale = 1): WorldState {
   const world = createEmptyWorld(seed);
+  if (trafficScale !== 1) world.trafficScale = trafficScale;
   const rng = new Rng(world.rngState);
 
   const { layout, locations } = generateWarehouse(config.warehouse);
@@ -58,8 +59,8 @@ export function createInitialWorld(seed: number, config: WorldGenConfig = DEFAUL
     world.equipment[truck.id] = truck;
   });
   // Kontrakt z klientem (stałe trasy) i domyślne okna przyjęć – własne losowanie, bez wpływu na resztę.
-  world.contract = generateContract(world);
-  world.inboundWindows = [...DEFAULT_INBOUND_WINDOWS];
+  world.contract = generateContract(world, trafficScale);
+  world.inboundWindows = trafficScale === 1 ? [...DEFAULT_INBOUND_WINDOWS] : scaledInboundWindows(trafficScale);
   // Silnik kontynuuje tę samą sekwencję losową, od miejsca, w którym skończył generator.
   world.rngState = rng.getState();
   return world;

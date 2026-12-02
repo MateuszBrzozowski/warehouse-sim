@@ -33,6 +33,28 @@ export const DEFAULT_INBOUND_WINDOWS: number[] = Array.from({ length: 24 }, (_, 
   h === 7 || h === 8 ? 3 : h >= 9 && h < 14 ? 2 : h >= 14 && h < 18 ? 1 : 0,
 );
 
+/**
+ * Okna przyjęć pod skalę ruchu: domyślne × scale (najwyżej 4 TIR-y na godzinę),
+ * nadwyżka w godzinach 6–21, najpierw tam, gdzie okien jest najmniej.
+ */
+export function scaledInboundWindows(scale: number, base: number[] = DEFAULT_INBOUND_WINDOWS): number[] {
+  const target = Math.round(base.reduce((a, b) => a + b, 0) * scale);
+  const win = base.map((n) => Math.min(MAX_TRUCKS_PER_HOUR, Math.round(n * scale)));
+  let sum = win.reduce((a, b) => a + b, 0);
+  while (sum < target) {
+    let best = -1;
+    for (let h = 6; h <= 21; h++) if (win[h] < MAX_TRUCKS_PER_HOUR && (best < 0 || win[h] < win[best])) best = h;
+    if (best < 0) break;
+    win[best]++;
+    sum++;
+  }
+  while (sum > target) {
+    win[win.lastIndexOf(Math.max(...win))]--;
+    sum--;
+  }
+  return win;
+}
+
 /** Po otwarciu przyjęć TIR-y czekające za bramą zjeżdżają po kolei, co tyle sekund. */
 export const GATE_OPEN_STAGGER_S = 120;
 /** Najwięcej TIR-ów na godzinę w oknie (tyle mieści plac i portiernia). */
@@ -113,7 +135,8 @@ export function generateDayAppointments(
   // Dostawcy zapisują się w wolne okna; gdy okien jest mniej niż dostaw, reszta nie przyjedzie.
   const free = windowSlots(dayStart, windows);
   const drafts: { slotStart: SimTime; eta: SimTime; carrier: string; expected: { skuId: Id; pallets: number }[]; heldUntilOpen?: SimTime }[] = [];
-  for (let i = 0; i < config.perDay && free.length > 0; i++) {
+  const perDay = Math.round(config.perDay * (world.trafficScale ?? 1));
+  for (let i = 0; i < perDay && free.length > 0; i++) {
     const slotStart = free.splice(rng.int(0, free.length - 1), 1)[0];
     const roll = rng.next();
     const delayMin =

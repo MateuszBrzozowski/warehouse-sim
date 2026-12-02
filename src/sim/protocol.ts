@@ -10,7 +10,7 @@ import type { Candidate, DayBook, Equipment, GateMode, Id, ManualControl, Inboun
 import type { Speed } from './engine';
 
 export type SimCommand =
-  | { type: 'init'; seed: number; auto?: boolean }
+  | { type: 'init'; seed: number; auto?: boolean; trafficScale?: number; fullCrew?: boolean }
   | { type: 'setPaused'; paused: boolean }
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'movePallet'; palletId: Id; toLocationId: Id; vehicleId?: Id }
@@ -140,6 +140,7 @@ export interface SimSnapshot {
   appointments: InboundAppointment[];
   /** Dyspozytor placu: automat albo ręczny przydział doków. */
   dispatchMode: 'auto' | 'manual';
+  trafficScale: number;
   /** Portiernia: co się dzieje z TIR-em po rejestracji (etap 10a). */
   gateMode: GateMode;
   /** Procesy przejęte przez gracza (etap 10a). */

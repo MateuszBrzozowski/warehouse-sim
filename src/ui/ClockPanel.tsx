@@ -74,7 +74,7 @@ export function ClockPanel() {
       </button>
 
       <div className="clock-debug">
-        seed {snapshot.seed} · krok {snapshot.stepCount}
+        seed {snapshot.seed}{snapshot.trafficScale !== 1 ? ` · ruch ×${snapshot.trafficScale}` : ''} · krok {snapshot.stepCount}
       </div>
     </div>
   );

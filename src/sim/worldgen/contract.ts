@@ -88,13 +88,16 @@ const REGIONS: { name: string; towns: string[] }[] = [
   { name: 'Radomsko', towns: ['Radomsko', 'Przedbórz', 'Kamieńsk', 'Gidle', 'Kobiele Wielkie'] },
 ];
 
-/** Kontrakt: trasy każdej fali z rozłożonymi godzinami wyjazdu (co 15 min) i stałymi sklepami. */
-export function generateContract(world: WorldState): Contract {
+/**
+ * Kontrakt: trasy każdej fali z rozłożonymi godzinami wyjazdu (co 15 min) i stałymi sklepami.
+ * `scale` – skala ruchu (próby wydajności, `?ruch=` w adresie): tyle razy więcej tras i towaru.
+ */
+export function generateContract(world: WorldState, scale = 1): Contract {
   const rng = new Rng((world.seed ^ 0xc0ffee11) >>> 0);
   const routes: ContractRoute[] = [];
   const usedNumbers = new Set<number>();
   for (const kind of WAVE_KINDS) {
-    const s = WAVE_SPECS[kind];
+    const s = { ...WAVE_SPECS[kind], routes: Math.max(1, Math.round(WAVE_SPECS[kind].routes * scale)) };
     const slots = (s.departTo - s.departFrom) * 4 + 1;
     for (let i = 0; i < s.routes; i++) {
       // Wyjazdy rozłożone równo w oknie fali, z drobnym przesunięciem o kwadrans.
@@ -121,7 +124,7 @@ export function generateContract(world: WorldState): Contract {
     }
   }
   routes.sort((a, b) => a.departSecond - b.departSecond || (a.key < b.key ? -1 : 1));
-  return { routes, baseCartons: baseDailyCartons(world), rngState: rng.getState() };
+  return { routes, baseCartons: baseDailyCartons(world) * scale, rngState: rng.getState() };
 }
 
 /**

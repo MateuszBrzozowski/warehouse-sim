@@ -135,6 +135,13 @@ export function hireInitialStaff(world: WorldState, crew: Record<Shift, Record<P
   world.crewRequired = true;
 }
 
+/** Obsada „pełna” (próby wydajności, `?obsada=pelna`): na każdej zmianie człowiek na każdy wózek i 3 osoby w biurze. */
+export function fullFleetCrew(world: WorldState): Record<Shift, Record<Permit, number>> {
+  const count = (t: string) => Object.values(world.equipment).filter((e) => e.type === t).length;
+  const perShift = { RT: count('reachTruck'), PT: count('palletTruck'), KP: count('orderPicker'), office: 3 };
+  return { morning: { ...perShift }, afternoon: { ...perShift }, night: { ...perShift } };
+}
+
 /** Ilu kandydatów jest na rynku pracy każdego dnia. */
 export const CANDIDATES_PER_DAY = 6;
 

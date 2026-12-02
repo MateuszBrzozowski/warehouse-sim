@@ -715,6 +715,8 @@ export interface WorldState {
   plannedWaves?: string[];
   /** Dyspozytor placu: automat przydziela doki sam, w trybie ręcznym robi to gracz. */
   dispatchMode: 'auto' | 'manual';
+  /** Skala ruchu (próby wydajności, `?ruch=` w adresie): tyle razy więcej tras, towaru i dostaw. */
+  trafficScale?: number;
   /**
    * Portiernia (etap 10a): co się dzieje z TIR-em po rejestracji. „auto” – schowany automat
    * (wpuszcza, gdy jest miejsce); „manual” – czeka przy szlabanie na decyzję gracza;

@@ -26,7 +26,7 @@ import { createVehicleSystem, setVehicleRoles } from './systems/vehicles';
 import { overtakingEnabled, setOvertaking } from './systems/overtake';
 import { assignDock, callTruck, createYardSystem, gateModeOf, gateSend, sendRouteTruck, setDispatchMode, setDockOpen, setGateMode } from './systems/yard';
 import { prepareGameStart } from './worldgen/gameStart';
-import { hireInitialStaff } from './worldgen/staff';
+import { fullFleetCrew, hireInitialStaff } from './worldgen/staff';
 import { createInitialWorld } from './worldgen/world';
 
 const TICK_INTERVAL_MS = 50;
@@ -98,6 +98,7 @@ function snapshot(e: Engine): SimSnapshot {
     tasks: Object.values(e.world.tasks),
     appointments: Object.values(e.world.appointments),
     dispatchMode: e.world.dispatchMode,
+    trafficScale: e.world.trafficScale ?? 1,
     gateMode: gateModeOf(e.world),
     manual: e.world.manual ?? {},
     overtaking: overtakingEnabled(e.world),
@@ -190,8 +191,8 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
   forecastDirty = true;
   switch (cmd.type) {
     case 'init': {
-      const world = createInitialWorld(cmd.seed);
-      hireInitialStaff(world);
+      const world = createInitialWorld(cmd.seed, undefined, cmd.trafficScale ?? 1);
+      hireInitialStaff(world, cmd.fullCrew ? fullFleetCrew(world) : undefined);
       prepareGameStart(world);
       // Gra gracza: portier czeka na decyzje gracza (automat schowany – testy i próby jadą na nim).
       // Z ?debug wszystko zostaje na automacie (domyślne wartości świata).
