@@ -6,7 +6,7 @@
 
 import type { Equipment, Location, Task } from '../sim/model/types';
 import { formatClock } from '../sim/time';
-import { MAX_PICKERS_PER_SUBZONE, PICK_SUBZONE_IDS } from '../sim/wms/pickZones';
+import { MAX_PICKERS_PER_SUBZONE, PICK_SUBZONE_IDS, zonesOf } from '../sim/wms/pickZones';
 import { handoverIds } from './handovers';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
@@ -52,8 +52,8 @@ export function PickerTab() {
   for (const t of openPicks) if (t.subzone) push(nowBy, t.subzone, t);
   for (const t of picks) for (const l of new Set((t.legs ?? []).map((x) => x.subzone))) push(comingBy, l, t);
   const hasWork = (sub: string) => (nowBy.get(sub)?.length ?? 0) > 0;
-  const inZone = (sub: string) => staffed.filter((e) => e.pickZone === sub);
-  const idle = (e: Equipment) => manual && !!e.operatorId && !!e.pickZone && !e.taskId && !hasWork(e.pickZone);
+  const inZone = (sub: string) => staffed.filter((e) => zonesOf(e).includes(sub));
+  const idle = (e: Equipment) => manual && !!e.operatorId && !!e.pickZone && !e.taskId && !zonesOf(e).some(hasWork);
 
   // Stanowiska P&D na wejściu do podstrefy (pierwsza podstrefa strefy i C ich nie mają).
   const pdIds = handoverIds(world.layout, world.locations);
@@ -74,14 +74,16 @@ export function PickerTab() {
   const jobOf = (e: Equipment): { job: string; now: string } => {
     const t = e.taskId ? taskById.get(e.taskId) : undefined;
     const r = t ? routeOfTask(t) : undefined;
-    const doing = t ? `${t.topUp ? 'dobranie' : 'kompletacja'}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}${t.subzone && t.subzone !== e.pickZone ? ` (dokańcza w ${t.subzone})` : ''}` : null;
+    const zones = zonesOf(e);
+    const doing = t ? `${t.topUp ? 'dobranie' : 'kompletacja'}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}${t.subzone && !zones.includes(t.subzone) ? ` (dokańcza w ${t.subzone})` : ''}` : null;
     if (!e.operatorId) return { job: 'bez człowieka', now: doing ?? '' };
-    if (!e.pickZone) return { job: doing ? 'bez podstrefy – dokańcza paletę' : 'wolny – czeka na polecenie', now: doing ?? '' };
-    if (doing) return { job: `podstrefa ${e.pickZone}`, now: doing };
-    if (idle(e)) return { job: `podstrefa ${e.pickZone}`, now: `brak pracy w ${e.pickZone} – przerzuć go` };
-    const jam = blockedBy(e.pickZone);
-    if (jam) return { job: `podstrefa ${e.pickZone}`, now: `czeka: P&D przed ${jam} pełne – daj KP do ${jam}` };
-    return { job: `podstrefa ${e.pickZone}`, now: 'jedzie po następną paletę' };
+    if (zones.length === 0) return { job: doing ? 'bez podstrefy – dokańcza paletę' : 'wolny – czeka na polecenie', now: doing ?? '' };
+    const job = `${zones.length > 1 ? 'podstrefy' : 'podstrefa'} ${zones.join(', ')}`;
+    if (doing) return { job, now: doing };
+    if (idle(e)) return { job, now: `brak pracy w ${zones.join(', ')} – przerzuć go` };
+    const jam = zones.map(blockedBy).find((j) => !!j);
+    if (jam) return { job, now: `czeka: P&D przed ${jam} pełne – daj KP do ${jam}` };
+    return { job, now: 'jedzie po następną paletę' };
   };
 
   // Dobrania, które czekają: kompletator zastał pustą półkę, towar już jest – migają, gdy nikt nie ma ich podstrefy.
@@ -216,16 +218,23 @@ export function PickerTab() {
                 <div className="assign">
                   <span>Podstrefa:</span>
                   {PICK_SUBZONE_IDS.map((z) => {
-                    const on = e.pickZone === z;
+                    const on = zonesOf(e).includes(z);
                     const full = !on && inZone(z).length >= MAX_PICKERS_PER_SUBZONE;
+                    // Klik przełącza (2.12): KP może mieć kilka podstref – paletę przez nie wiezie dalej bez P&D.
                     return (
                       <button
                         key={z}
                         type="button"
                         aria-pressed={on}
                         disabled={full}
-                        title={full ? `W ${z} jest już ${MAX_PICKERS_PER_SUBZONE} KP` : on ? `Pracuje w ${z}` : `Do ${z} – kończy najpierw bieżącą część palety`}
-                        onClick={() => !on && setPickZone(e.id, z)}
+                        title={
+                          full
+                            ? `W ${z} jest już ${MAX_PICKERS_PER_SUBZONE} KP`
+                            : on
+                              ? `Pracuje w ${z} – kliknij, żeby zabrać mu tę podstrefę`
+                              : `Dodaj ${z} – może mieć kilka podstref; paletę, która przez nie przechodzi, wiezie dalej bez odstawiania na P&D`
+                        }
+                        onClick={() => setPickZone(e.id, z)}
                       >
                         {z}
                         <small> {inZone(z).length}/{MAX_PICKERS_PER_SUBZONE}</small>
@@ -233,7 +242,7 @@ export function PickerTab() {
                     );
                   })}
                   {e.pickZone && (
-                    <button type="button" onClick={() => setPickZone(e.id, null)} title="Zdejmij z podstrefy: dokończy bieżącą część palety i zjedzie na postój">
+                    <button type="button" onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich podstref: dokończy bieżącą część palety i zjedzie na postój">
                       Odwołaj
                     </button>
                   )}

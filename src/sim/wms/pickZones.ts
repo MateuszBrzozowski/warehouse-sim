@@ -133,10 +133,39 @@ export function subzoneWork(world: WorldState): Record<string, number> {
   return out;
 }
 
-/** Kompletator bierze tylko części palet ze swojej podstrefy; bez podstrefy – nie kompletuje. */
+/** Podstrefy kompletatora: kilka od gracza (2.12) albo jedna (automat, stary zapis). */
+export function zonesOf(eq: Equipment): string[] {
+  if (eq.pickZones?.length) return eq.pickZones;
+  return eq.pickZone ? [eq.pickZone] : [];
+}
+
+/** Ustawia podstrefy kompletatora (`pickZone` = pierwsza, dla automatu i starego kodu). */
+export function setZones(eq: Equipment, zones: string[]): void {
+  eq.pickZone = zones[0] ?? null;
+  if (zones.length > 1) eq.pickZones = [...zones];
+  else delete eq.pickZones;
+}
+
+/** Kompletator bierze tylko części palet ze swoich podstref; bez podstrefy – nie kompletuje. */
 export function pickerFits(world: WorldState, eq: Equipment, task: Task): boolean {
   if (task.type !== 'pick') return true;
-  return !!eq.pickZone && taskSubzone(world, task) === eq.pickZone;
+  const sub = taskSubzone(world, task);
+  return !!sub && zonesOf(eq).includes(sub);
+}
+
+/**
+ * Ile kolejnych części palety (`task.legs`) kompletator zrobi od razu, bez odstawiania na P&D (2.12):
+ * te, które są w jego podstrefach – po kolei, aż do pierwszej obcej. Paleta jedzie z nim dalej.
+ */
+export function legsToAbsorb(eq: Equipment, task: Task): number {
+  const zones = zonesOf(eq);
+  if (zones.length < 2) return 0;
+  let n = 0;
+  for (const leg of task.legs ?? []) {
+    if (!zones.includes(leg.subzone)) break;
+    n++;
+  }
+  return n;
 }
 
 /**
@@ -157,7 +186,7 @@ export function balancePickZones(world: WorldState): void {
   if (ids.length === 0) return;
 
   const manual: Record<string, number> = {};
-  for (const e of pickers) if (e.pickZoneManual && e.pickZone) manual[e.pickZone] = (manual[e.pickZone] ?? 0) + 1;
+  for (const e of pickers) if (e.pickZoneManual) for (const z of zonesOf(e)) manual[z] = (manual[z] ?? 0) + 1;
   const target = splitPickers(work, auto.length, manual);
 
   const count: Record<string, number> = {};
@@ -168,7 +197,7 @@ export function balancePickZones(world: WorldState): void {
       const free = auto.find((e) => !e.pickZone && !e.taskId) ?? auto.find((e) => surplus(e) && e.pickZone !== id);
       if (!free) break;
       if (free.pickZone) count[free.pickZone]--;
-      free.pickZone = id;
+      setZones(free, [id]);
       count[id] = (count[id] ?? 0) + 1;
     }
   }
@@ -200,7 +229,10 @@ export function splitPickers(work: Record<string, number>, count: number, manual
   return target;
 }
 
-/** Gracz przypina kompletatora do podstrefy (null = z powrotem automat). */
+/**
+ * Gracz przypina kompletatora do podstrefy (null = z powrotem automat). Kompletacja ręcznie (2.12):
+ * klik przełącza – dodaje podstrefę do jego listy albo ją zabiera; null zdejmuje ze wszystkich.
+ */
 export function setPickZone(world: WorldState, vehicleId: Id, zone: string | null): { ok: true } | { ok: false; reason: string } {
   const eq = world.equipment[vehicleId];
   if (!eq) return { ok: false, reason: 'Nie ma takiego wózka.' };
@@ -209,26 +241,34 @@ export function setPickZone(world: WorldState, vehicleId: Id, zone: string | nul
   // Zmiana działa po bieżącej części palety (zadanie już wzięte kompletator dokończy).
   if (world.manual?.picking) {
     if (zone === null) {
-      eq.pickZone = null;
+      setZones(eq, []);
       eq.pickZoneManual = true;
       return { ok: true };
     }
     if (!PICK_SUBZONE_IDS.includes(zone)) return { ok: false, reason: 'Nie ma takiej podstrefy.' };
+    const mine = zonesOf(eq);
+    if (mine.includes(zone)) {
+      setZones(eq, mine.filter((z) => z !== zone));
+      eq.pickZoneManual = true;
+      return { ok: true };
+    }
     if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
-    const there = Object.values(world.equipment).filter((e) => e.id !== eq.id && e.type === 'orderPicker' && e.pickZone === zone && manned(world, e)).length;
+    const there = Object.values(world.equipment).filter((e) => e.id !== eq.id && e.type === 'orderPicker' && zonesOf(e).includes(zone) && manned(world, e)).length;
     if (there >= MAX_PICKERS_PER_SUBZONE) return { ok: false, reason: `W podstrefie ${zone} jest już ${MAX_PICKERS_PER_SUBZONE} kompletatorów.` };
-    eq.pickZone = zone;
+    // Kolejność jak w hali (A1…A4, B1…B3, C) – czytelnie na przyciskach i w opisach.
+    setZones(eq, PICK_SUBZONE_IDS.filter((z) => z === zone || mine.includes(z)));
     eq.pickZoneManual = true;
     return { ok: true };
   }
   if (zone === null) {
     eq.pickZoneManual = false;
+    delete eq.pickZones;
     return { ok: true };
   }
   if (!PICK_SUBZONE_IDS.includes(zone)) return { ok: false, reason: 'Nie ma takiej podstrefy.' };
   const pinned = Object.values(world.equipment).filter((e) => e.id !== eq.id && e.pickZoneManual && e.pickZone === zone).length;
   if (pinned >= MAX_PICKERS_PER_SUBZONE) return { ok: false, reason: `W podstrefie ${zone} jest już ${MAX_PICKERS_PER_SUBZONE} przypiętych kompletatorów.` };
-  eq.pickZone = zone;
+  setZones(eq, [zone]);
   eq.pickZoneManual = true;
   return { ok: true };
 }

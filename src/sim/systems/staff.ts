@@ -151,6 +151,7 @@ function handOverStation(world: WorldState, w: Worker): void {
   if (!eq) return;
   if (eq.type === 'orderPicker') {
     eq.pickZone = null;
+    delete eq.pickZones;
     eq.pickZoneManual = false;
   }
   if (eq.type === 'reachTruck') {

@@ -6,7 +6,7 @@
 
 import type { ChangeTracker } from '../engine';
 import type { Equipment, Id, Task, WorldState } from '../model/types';
-import { balancePickZones, taskSubzone } from '../wms/pickZones';
+import { balancePickZones, taskSubzone, zonesOf } from '../wms/pickZones';
 import { heldByRoutePause } from './outbound';
 import { crewReady, manned } from './staff';
 import type { CommandResult } from './yard';
@@ -54,7 +54,7 @@ export function subzoneHasWork(world: WorldState, subzone: string): boolean {
 
 /** Kompletator stoi bez pracy: ma podstrefę, nie ma zadania, a w podstrefie nic nie czeka. */
 export function pickerIdle(world: WorldState, eq: Equipment): boolean {
-  return eq.type === 'orderPicker' && !!eq.pickZone && !eq.taskId && manned(world, eq) && !subzoneHasWork(world, eq.pickZone);
+  return eq.type === 'orderPicker' && !!eq.pickZone && !eq.taskId && manned(world, eq) && !zonesOf(eq).some((z) => subzoneHasWork(world, z));
 }
 
 /** Komunikat „brak pracy w A2” (raz, aż kompletator znowu coś weźmie albo dostanie inną podstrefę). */
@@ -67,9 +67,10 @@ export function noticeIdlePickers(world: WorldState, changes: ChangeTracker, tol
       told.delete(eq.id);
       continue;
     }
-    if (told.get(eq.id) === eq.pickZone) continue;
-    told.set(eq.id, eq.pickZone!);
-    changes.notice(`${eq.id}: brak pracy w ${eq.pickZone}. Przerzuć go w zakładce „Wózki KP”.`);
+    const zones = zonesOf(eq).join(', ');
+    if (told.get(eq.id) === zones) continue;
+    told.set(eq.id, zones);
+    changes.notice(`${eq.id}: brak pracy w ${zones}. Przerzuć go w zakładce „Wózki KP”.`);
   }
 }
 

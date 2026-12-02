@@ -22,7 +22,7 @@ import { manned } from '../systems/staff';
 import type { Equipment, Id, Order, Route, Task, WorldState } from '../model/types';
 import { planPickPallets } from './picking';
 import { paperworkSeconds } from '../systems/paperwork';
-import { legWorkSeconds, MAX_PICKERS_PER_SUBZONE, PICK_SUBZONE_IDS, PICK_SUBZONES, splitLegs, splitPickers } from './pickZones';
+import { legWorkSeconds, MAX_PICKERS_PER_SUBZONE, PICK_SUBZONE_IDS, PICK_SUBZONES, splitLegs, splitPickers, zonesOf } from './pickZones';
 
 /**
  * Do kiedy kompletacja trasy musi się skończyć, żeby TIR wyjechał przed cut-off: cut-off minus
@@ -252,7 +252,12 @@ export function pickForecast(world: WorldState): PickForecast {
   // „potrzeba N KP” – przy najlepszym rozstawieniu.
   const byPlayer = !!world.manual?.picking;
   const manual: Record<string, number> = {};
-  for (const e of pickers) if ((byPlayer || e.pickZoneManual) && e.pickZone) manual[e.pickZone] = (manual[e.pickZone] ?? 0) + 1;
+  // Kompletator z kilkoma podstrefami (2.12) liczy się po trochu w każdej.
+  for (const e of pickers) {
+    if (!byPlayer && !e.pickZoneManual) continue;
+    const zones = zonesOf(e);
+    for (const z of zones) manual[z] = (manual[z] ?? 0) + 1 / zones.length;
+  }
   const tasks = activePickTasks(world);
   // Trasy „na początek” robione są przed resztą.
   const order = (a: RouteLoad, b: RouteLoad) => (b.route.pickBumpedAt ?? -1) - (a.route.pickBumpedAt ?? -1) || byCutoff(a, b);

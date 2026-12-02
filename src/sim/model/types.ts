@@ -512,6 +512,11 @@ export interface Equipment {
   roles?: TaskType[];
   /** Wózek kompletacyjny: strefa kompletacji (A, B, C); brak = cała hala. */
   pickZone?: string | null;
+  /**
+   * Kompletacja ręcznie (2.12): wszystkie podstrefy kompletatora, gdy gracz dał mu kilka (B1+B2+B3).
+   * `pickZone` to wtedy pierwsza z nich. Automat daje jedną – to pole jest wtedy puste.
+   */
+  pickZones?: string[];
   /** Strefę przypiął gracz – automat jej nie zmienia. */
   pickZoneManual?: boolean;
   /** Pracownik na wózku (gdy świat wymaga obsady – WorldState.crewRequired). */

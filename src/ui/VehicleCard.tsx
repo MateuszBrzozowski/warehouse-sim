@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Equipment, Location, Pallet, Sku, Task, TaskType, Worker } from '../sim/model/types';
 import { noPutaway, noReplenish, rolesFor } from '../sim/wms/roles';
-import { PICK_SUBZONE_IDS } from '../sim/wms/pickZones';
+import { PICK_SUBZONE_IDS, zonesOf } from '../sim/wms/pickZones';
 import { motionEnd, sampleMotion } from '../sim/movement/motion';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
@@ -202,7 +202,7 @@ export function VehicleCard() {
                 <span className={`dot is-${crew && !v.operatorId ? 'off' : d.activity}`} />
                 <span className="id">
                   {v.id}
-                  {v.type === 'orderPicker' && v.pickZone && <span className="zone" title={`Podstrefa kompletacji ${v.pickZone}${v.pickZoneManual ? ' (przypięta)' : ' (automat)'}`}>{v.pickZone}</span>}
+                  {v.type === 'orderPicker' && v.pickZone && <span className="zone" title={`Podstrefa kompletacji ${zonesOf(v).join(', ')}${v.pickZoneManual ? ' (przypięta)' : ' (automat)'}`}>{zonesOf(v).join('+')}</span>}
                 </span>
                 <span className="state" title={full}>
                   {d.text}
@@ -248,7 +248,7 @@ export function VehicleCard() {
                   automat{!selected.pickZoneManual && selected.pickZone ? ` (${selected.pickZone})` : ''}
                 </button>
                 {PICK_SUBZONE_IDS.map((z) => (
-                  <button key={z} type="button" className={selected.pickZoneManual && selected.pickZone === z ? 'is-active' : undefined} onClick={() => setPickZone(selected.id, z)}>
+                  <button key={z} type="button" className={selected.pickZoneManual && zonesOf(selected).includes(z) ? 'is-active' : undefined} onClick={() => setPickZone(selected.id, z)}>
                     {z}
                   </button>
                 ))}

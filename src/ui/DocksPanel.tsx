@@ -30,6 +30,14 @@ function jobOf(e: Equipment): string {
  * jest zawsze podświetlony z ✕ (także na przerwie), a ponowny klik go odwołuje – dowiezie paletę,
  * którą wiezie. Drugiego paleciaka do tego samego TIR-a gra nie da (najpierw odwołaj tamtego).
  */
+/** Krótko na przycisku: co robi paleciak zajęty gdzie indziej. */
+function jobShort(e: Equipment): string {
+  if (e.checkingAppointmentId) return 'kontrola';
+  if (e.assignedAppointmentId) return 'rozładunek';
+  if (e.assignedRouteId) return 'załadunek';
+  return '';
+}
+
 function PalletTruckButtons({ label, pts, workers, active, onPick, onStop }: {
   label: string;
   pts: Equipment[];
@@ -46,11 +54,13 @@ function PalletTruckButtons({ label, pts, workers, active, onPick, onStop }: {
         const job = jobOf(e);
         const onBreak = workers.find((w) => w.id === e.operatorId)?.state === 'break';
         const stoppable = here && !!onStop;
+        // Zajęty gdzie indziej (2.12): pomarańczowy z krótkim „co robi” – widać od razu, że go stamtąd zabierzesz.
+        const busy = !here && !!e.operatorId && job !== 'wolny';
         return (
           <button
             key={e.id}
             type="button"
-            className={here ? 'is-active' : job === 'wolny' ? 'is-free' : undefined}
+            className={here ? 'is-active' : busy ? 'is-replenishing' : job === 'wolny' ? 'is-free' : undefined}
             disabled={stoppable ? false : here || !e.operatorId}
             title={
               stoppable
@@ -68,6 +78,7 @@ function PalletTruckButtons({ label, pts, workers, active, onPick, onStop }: {
             {e.id}
             {stoppable && ' ✕'}
             {here && onBreak && <span className="rt-zones"> · przerwa</span>}
+            {busy && <span className="rt-zones"> · {jobShort(e)}{onBreak ? ', przerwa' : ''}</span>}
           </button>
         );
       })}

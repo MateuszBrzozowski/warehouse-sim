@@ -36,7 +36,7 @@ import { formatBayId } from '../worldgen/address';
 import { cancelTask, createNextLeg, openTasks, refillsPickFace } from './tasks';
 import type { CommandResult } from './yard';
 import { doesTask, rolesFor } from '../wms/roles';
-import { freeHandoverFor, pickerFits, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
+import { freeHandoverFor, legsToAbsorb, pickerFits, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
 import { noticeIdlePickers, orderPickTasks, updatePickZones } from './pickManual';
 import { heldByRoutePause } from './outbound';
 import { markPickStart, recordPickPace } from '../wms/pickForecast';
@@ -238,12 +238,17 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
       target.reservedByTaskId = task.id;
       changes.location(target.id);
     }
+    // Kompletator z kilkoma podstrefami (2.12) robi od razu kolejne części palety w swoich podstrefach –
+    // bez odstawiania na P&D. Liczymy przed rezerwacją: P&D potrzebne dopiero przed pierwszą obcą.
+    const absorb = task.type === 'pick' && !task.toLocationId ? legsToAbsorb(best, task) : 0;
+    const nextLeg = task.type === 'pick' && !task.toLocationId ? task.legs?.[absorb] : undefined;
     // Część palety, po której paleta jedzie dalej: musi być wolne P&D na wejściu do następnej podstrefy.
-    const handover = task.type === 'pick' && !task.toLocationId && task.legs?.length ? freeHandoverFor(world, task.legs[0].subzone) : null;
-    if (task.type === 'pick' && !task.toLocationId && !handover) {
-      blocked.push({ task, reason: task.legs?.length ? `czeka na wolne P&D przed podstrefą ${task.legs[0].subzone}` : 'czeka na miejsce dla palety' });
+    const handover = nextLeg ? freeHandoverFor(world, nextLeg.subzone) : null;
+    if (task.type === 'pick' && !task.toLocationId && !handover && (nextLeg || !task.fieldSpotId)) {
+      blocked.push({ task, reason: nextLeg ? `czeka na wolne P&D przed podstrefą ${nextLeg.subzone}` : 'czeka na miejsce dla palety' });
       continue;
     }
+    if (absorb > 0) absorbLegs(task, absorb);
     if (handover) {
       task.toLocationId = handover.id;
       handover.reservedByTaskId = task.id;
@@ -259,6 +264,21 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   }
   // Przyczyna postoju na karcie wózka (2.12): zamiast samego „Wolny” – dlaczego nie ma pracy.
   for (const eq of free) eq.idleReason = idleReasonOf(world, eq, blocked);
+}
+
+/**
+ * Dokleja `n` kolejnych części palety do zadania (2.12): przystanki dochodzą na koniec, a gdy
+ * nie zostaje żadna dalsza część – paleta jedzie od razu na pole trasy (zarezerwowane dla zadania).
+ */
+function absorbLegs(task: Task, n: number): void {
+  const legs = task.legs ?? [];
+  task.picks = [...(task.picks ?? []), ...legs.slice(0, n).flatMap((l) => l.picks.map((p) => ({ ...p })))];
+  const rest = legs.slice(n);
+  if (rest.length) task.legs = rest;
+  else {
+    delete task.legs;
+    if (task.fieldSpotId) task.toLocationId = task.fieldSpotId;
+  }
 }
 
 /** Czy wolny wózek może wziąć to zadanie (typ, role, przydziały gracza i automatu). */

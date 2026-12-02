@@ -2,7 +2,7 @@
 // czeka, kto tu pracuje i przypinanie kompletatorów. Przypięty kompletator pracuje tylko tu,
 // automat go nie przenosi; „automat” oddaje go z powrotem do rozdziału według pracy.
 
-import { legWorkSeconds, MAX_PICKERS_PER_SUBZONE, PICK_SUBZONES } from '../sim/wms/pickZones';
+import { legWorkSeconds, MAX_PICKERS_PER_SUBZONE, PICK_SUBZONES, zonesOf } from '../sim/wms/pickZones';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { handoverIds } from './handovers';
@@ -40,7 +40,7 @@ export function SubzoneCard() {
     }
   }
   const pickers = vehicles.filter((v) => v.type === 'orderPicker').sort((a, b) => (a.id < b.id ? -1 : 1));
-  const here = pickers.filter((v) => v.pickZone === subzone);
+  const here = pickers.filter((v) => zonesOf(v).includes(subzone));
   const pinned = here.filter((v) => v.pickZoneManual).length;
   // Stanowiska P&D liczone raz na halę – przeglądanie wszystkich lokacji co migawkę zacinało grę.
   const handover = world ? (handoverIds(world.layout, world.locations).get(subzone) ?? []).map((id) => world.locations[id]).filter(Boolean) : [];
@@ -81,7 +81,7 @@ export function SubzoneCard() {
       </p>
       <ul className="pickers">
         {pickers.map((v) => {
-          const mine = v.pickZone === subzone;
+          const mine = zonesOf(v).includes(subzone);
           return (
             <li key={v.id} className={mine ? 'is-here' : undefined}>
               <span className="id">{v.id}</span>
@@ -89,13 +89,13 @@ export function SubzoneCard() {
                 {!v.operatorId && manual
                   ? 'bez człowieka'
                   : v.pickZone
-                    ? `${v.pickZone}${manual ? '' : v.pickZoneManual ? ' (przypięty)' : ' (automat)'}`
+                    ? `${zonesOf(v).join(', ')}${manual ? '' : v.pickZoneManual ? ' (przypięty)' : ' (automat)'}`
                     : 'bez podstrefy'}
                 {v.taskId ? ' · pracuje' : ''}
               </span>
               {manual ? (
                 mine ? (
-                  <button type="button" onClick={() => setPickZone(v.id, null)} title="Zdejmij z podstrefy: dokończy bieżącą część palety i zjedzie na postój">
+                  <button type="button" onClick={() => setPickZone(v.id, subzone)} title="Zabierz mu tę podstrefę (inne zostają); dokończy bieżącą część palety">
                     Odwołaj
                   </button>
                 ) : (
@@ -103,7 +103,7 @@ export function SubzoneCard() {
                     type="button"
                     disabled={!v.operatorId || here.length >= MAX_PICKERS_PER_SUBZONE}
                     onClick={() => setPickZone(v.id, subzone)}
-                    title="Do tej podstrefy – kończy najpierw bieżącą część palety"
+                    title="Dodaj mu tę podstrefę (inne zostają) – paletę przez swoje podstrefy wiezie dalej bez P&D"
                   >
                     tutaj
                   </button>
