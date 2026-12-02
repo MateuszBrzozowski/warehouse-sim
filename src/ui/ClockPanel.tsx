@@ -18,16 +18,26 @@ export function ClockPanel() {
   const setSpeed = useSimStore((s) => s.setSpeed);
   const setPanelTab = useSelectionStore((s) => s.setPanelTab);
 
-  // Spacja = pauza, jak w większości symulatorów.
+  // Spacja = pauza, jak w większości symulatorów; 1–5 = prędkości po kolei (x1, x5, x10, x30, x60).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.target instanceof HTMLInputElement) return;
+      const t = e.target;
+      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement) return;
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        togglePause();
+        return;
+      }
+      const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+      const speed = digit ? SPEEDS[Number(digit[1]) - 1] : undefined;
+      if (speed === undefined) return;
       e.preventDefault();
-      togglePause();
+      setSpeed(speed);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [togglePause]);
+  }, [togglePause, setSpeed]);
 
   if (!snapshot) return <div className="clock-panel">Uruchamianie symulacji…</div>;
 
@@ -52,12 +62,13 @@ export function ClockPanel() {
         >
           {snapshot.paused ? '▶ Wznów' : '⏸ Pauza'}
         </button>
-        {SPEEDS.map((speed) => (
+        {SPEEDS.map((speed, i) => (
           <button
             key={speed}
             type="button"
             className={speed === snapshot.speed ? 'is-active' : undefined}
             onClick={() => setSpeed(speed)}
+            title={`Klawisz ${i + 1}`}
           >
             x{speed}
           </button>
