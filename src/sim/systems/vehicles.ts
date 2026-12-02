@@ -29,6 +29,7 @@ import { crewReady, manualSeconds } from './staff';
 import { cellsAt, cellsOnPhase, edgesOfCell, type CellId, type CellNet } from '../traffic/cells';
 import { REACH_TRUCK } from '../movement/reachTruck';
 import { inOvertake, tryOvertakes } from './overtake';
+import { tryAisleShortcuts } from './shortcut';
 import { findPath } from '../pathing/astar';
 import { aisleExitPath, nearestNode, nodeAtPoint, type Graph } from '../pathing/graph';
 import { formatBayId } from '../worldgen/address';
@@ -114,6 +115,7 @@ export function createVehicleSystem(graph: Graph): System {
     if (world.time % ZONE_BALANCE_EVERY_S === 0) noticeIdlePickers(world, ctx.changes, toldIdle);
 
     for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq)) planReturn(world, graph, eq);
+    tryAisleShortcuts(world, graph, traffic.net, fleet);
     traffic.step(world, fleet);
     tryOvertakes(world, graph, traffic.net, fleet);
     resolveDeadlocks(world, graph, traffic.net, lockedSince);
