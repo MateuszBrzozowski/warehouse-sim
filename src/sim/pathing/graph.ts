@@ -256,7 +256,7 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
       });
       const crossing = inOtherRoad(d.line, mid);
       const kind = crossing || !lane ? 'main' : lane.kind;
-      edge(ids[i - 1], ids[i], LANE_SPEED_MPS[kind], crossing ? undefined : lane?.aisleKey, d.line.single);
+      edge(ids[i - 1], ids[i], lane?.speedMps ?? LANE_SPEED_MPS[kind], crossing ? undefined : lane?.aisleKey, d.line.single);
     }
     const dist = [0];
     for (let i = 1; i < ids.length; i++) dist.push(dist[i - 1] + Math.hypot(nodes[ids[i]].x - nodes[ids[i - 1]].x, nodes[ids[i]].y - nodes[ids[i - 1]].y));

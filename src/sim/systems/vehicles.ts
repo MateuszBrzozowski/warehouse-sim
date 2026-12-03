@@ -26,6 +26,7 @@ import { ORDER_PICKER_SPEC, PALLET_TRUCK_SPEC, PICK_CARTON_SECONDS, PICK_STOP_SE
 import { buildDrive, forkTravelSeconds, interruptDrive, sampleMotion, shiftPhase, stationaryPhase, truncatePlan } from '../movement/motion';
 import { atHome, blockedCells, COMMIT_S, createTraffic, deadlocks } from '../traffic/traffic';
 import { claimGroups } from '../traffic/claims';
+import { avoidCells, bannedExit } from '../traffic/throughLanes';
 import { crewReady, manualSeconds } from './staff';
 import { cellsAt, cellsOnPhase, edgesOfCell, type CellId, type CellNet } from '../traffic/cells';
 import { REACH_TRUCK } from '../movement/reachTruck';
@@ -122,9 +123,10 @@ export function createVehicleSystem(graph: Graph): System {
     // Schodzący ze zmiany (3.12) kończy sprawdzaną paletę i zjeżdża na postój – tam wózek przejmuje
     // następna zmiana. Wcześniej stał przy palecie: nowej palety nie weźmie, a wózka nikt nie przejmował.
     const staysAtPallet = (eq: Equipment) => !!eq.checkingAppointmentId && !!eq.checkMode && (!!eq.checkPalletId || crewReady(world, eq));
-    for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq) && !staysAtPallet(eq)) planReturn(world, graph, eq);
+    for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq) && !staysAtPallet(eq)) planReturn(world, graph, traffic.net, eq);
     tryAisleShortcuts(world, graph, traffic.net, fleet);
     traffic.step(world, fleet);
+    applyLaneExits(world, graph, traffic.net, fleet);
     tryOvertakes(world, graph, traffic.net, fleet);
     resolveDeadlocks(world, graph, traffic.net, lockedSince);
 
@@ -575,6 +577,39 @@ function routeFrom(graph: Graph, eq: Equipment, t: SimTime, to: number, avoid?: 
   return exact !== undefined ? { path, heading } : { path, heading, start: { x: pos.x, y: pos.y } };
 }
 
+/**
+ * Trasa z miejsca wózka z zasadą wyjazdu z pasa przelotowego WB (traffic/throughLanes.ts): kto ma
+ * kogoś za sobą albo czekającego na wjazd, wyjeżdża drugim wylotem. Gdy tamtędy nie ma drogi – zwykła trasa.
+ */
+function routeOut(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, t: SimTime, to: number): Departure | null {
+  const pos = eq.motion ? sampleMotion(eq.motion, t) : eq;
+  const banned = bannedExit(world, net, eq, pos);
+  const avoid = banned ? avoidCells(net, banned) : undefined;
+  return (avoid && routeFrom(graph, eq, t, to, avoid)) || routeFrom(graph, eq, t, to);
+}
+
+/**
+ * Zasada wyjazdu z pasa WB także dla wózka, który już czeka na wyjazd: gdy za nim ktoś wjechał
+ * albo ktoś czeka na wjazd z tej strony, którą chce wyjechać – zmienia stronę (objazd drugim wylotem).
+ */
+function applyLaneExits(world: WorldState, graph: Graph, net: CellNet, fleet: Equipment[]): void {
+  for (const eq of fleet) {
+    if (!eq.motion) continue;
+    const phases = eq.motion.phases;
+    const cur = phases[eq.motionIndex];
+    if (cur?.kind !== 'wait') continue;
+    const banned = bannedExit(world, net, eq, eq);
+    if (!banned || banned.length === 0) continue;
+    let d = eq.motionIndex;
+    while (phases[d]?.kind === 'wait') d++;
+    const drive = phases[d];
+    if (drive?.kind !== 'drive') continue;
+    const set = new Set(banned);
+    if (!cellsOnPhase(net, drive).some((v) => set.has(v.cell))) continue;
+    detour(world, graph, net, eq, banned);
+  }
+}
+
 /** Gdzie staje wózek, żeby obsłużyć lokację: przed gniazdem albo w punkcie dojazdu (naczepa). */
 export interface AccessPoint {
   x: number;
@@ -621,7 +656,7 @@ function startTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipment,
 
   // Nowy plan od chwili przesądzonej; do niej wózek jedzie dotychczasowym.
   const now = world.time + COMMIT_S;
-  const from = routeFrom(graph, eq, now, sourceStop);
+  const from = routeOut(world, graph, net, eq, now, sourceStop);
   const toTarget = findPath(graph, sourceStop, targetStop);
   if (!from || !toTarget) {
     cancelTask(world, task, changes);
@@ -708,7 +743,7 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
     cancelTask(world, task, changes);
     return;
   }
-  const from = routeFrom(graph, eq, now, source ? sourceStop! : stops[0].node!);
+  const from = routeOut(world, graph, net, eq, now, source ? sourceStop! : stops[0].node!);
   const toFirst = source ? findPath(graph, sourceStop!, stops[0].node!) : null;
   if (source && !toFirst) {
     cancelTask(world, task, changes);
@@ -956,11 +991,11 @@ function adoptPlan(eq: Equipment, phases: MotionPhase[], at: SimTime): void {
   }
 }
 
-function planReturn(world: WorldState, graph: Graph, eq: Equipment): void {
+function planReturn(world: WorldState, graph: Graph, net: CellNet, eq: Equipment): void {
   // Stanowisko poza węzłem (wózek postawiony ręcznie) – wraca do najbliższego węzła.
   const home = nodeAtPoint(graph, eq.home.x, eq.home.y) ?? nearestNode(graph, eq.home.x, eq.home.y);
   const at = world.time + COMMIT_S;
-  const from = routeFrom(graph, eq, at, home);
+  const from = routeOut(world, graph, net, eq, at, home);
   if (!from) return;
   const drive = buildDrive(graph, from.path, at, false, eq.forkCm, from.start, specFor(eq.type), from.heading);
   if (!drive) return;

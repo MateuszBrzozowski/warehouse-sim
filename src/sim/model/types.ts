@@ -580,6 +580,8 @@ export interface DriveLane {
   x2: number;
   y2: number;
   aisleKey?: string; // "B-07" – wąska aleja robocza
+  /** Ograniczenie prędkości (m/s), gdy inne niż wynika z rodzaju alei (aleja przeładunkowa). */
+  speedMps?: number;
   /** Aleja jednokierunkowa: 1 = tylko w stronę rosnącego x (w prawo), -1 = tylko w lewo. */
   oneWay?: 1 | -1;
   /**

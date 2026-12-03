@@ -19,6 +19,7 @@ import { aisleAt } from '../pathing/aisles';
 import type { Graph } from '../pathing/graph';
 import { buildCells, cellsAt, cellsNear, cellsOnPhase, type CellId, type CellNet, type CellVisit } from './cells';
 import { cancelRequest, claimGroups, emptyTraffic, releaseAllExcept, requestCells, resolve, type TrafficState } from './claims';
+import { yieldsAtMouth } from './throughLanes';
 
 /**
  * Plan do tej chwili po bieżącym kroku jest już przesądzony: UI rysuje do czasu
@@ -232,7 +233,10 @@ export function createTraffic(graph: Graph): Traffic {
     // 2. Przyznawanie: najstarsze zgłoszenie pierwsze; kto dostał, zgłasza następne.
     for (let round = 0; round < ROUNDS; round++) {
       for (const p of pending) {
-        if (p.next < p.asks.length) requestCells(st, p.eq.id, p.asks[p.next].cells, now, !aisleAt(world.layout, p.eq.x, p.eq.y));
+        if (p.next < p.asks.length) {
+          const cells = p.asks[p.next].cells;
+          requestCells(st, p.eq.id, cells, now, !aisleAt(world.layout, p.eq.x, p.eq.y), yieldsAtMouth(net, cells));
+        }
       }
       const granted = new Set(resolve(st));
       if (granted.size === 0) break;

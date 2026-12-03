@@ -25,6 +25,8 @@ export interface MainLaneConfig {
   y1: number;
   x2: number;
   y2: number;
+  /** Ograniczenie prędkości (m/s), gdy inne niż na alei głównej. */
+  speedMps?: number;
 }
 
 export interface DockRowConfig {
@@ -161,7 +163,8 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
   mainLanes: [
     { id: 'main-top', x1: 25.8, y1: 4, x2: TRANSFER_X, y2: 4 },
     { id: 'main-bottom', x1: 25.8, y1: 117.5, x2: TRANSFER_X, y2: 117.5 },
-    { id: 'main-transfer', x1: TRANSFER_X, y1: 4, x2: TRANSFER_X, y2: 117.5 },
+    // Aleja przeładunkowa: ruch jak między regałami (3.12, zasada użytkownika) – wolniej niż aleja główna.
+    { id: 'main-transfer', x1: TRANSFER_X, y1: 4, x2: TRANSFER_X, y2: 117.5, speedMps: 1.8 },
     { id: 'main-left', x1: 25.8, y1: 4, x2: 25.8, y2: PARKING_ROW_Y },
     { id: 'main-cross', x1: 108.6, y1: 4, x2: 108.6, y2: 117.5 },
     { id: 'main-right', x1: 152.2, y1: 4, x2: 152.2, y2: 137 },

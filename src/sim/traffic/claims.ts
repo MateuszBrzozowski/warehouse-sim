@@ -17,6 +17,8 @@ export interface CellRequest {
   since: number;
   /** Jedzie aleją główną (nie wyjeżdża z alei roboczej) – wygrywa remis. */
   main: boolean;
+  /** Wjeżdża do pasa przelotowego WB albo z niego wyjeżdża przez skrzyżowanie – ustępuje jadącym prosto. */
+  yields?: boolean;
 }
 
 export interface TrafficState {
@@ -31,9 +33,9 @@ export function emptyTraffic(): TrafficState {
 }
 
 /** Zgłasza (albo odnawia) chęć zajęcia grupy odcinków. */
-export function requestCells(state: TrafficState, vehicleId: Id, cells: CellId[], now: number, main: boolean): void {
+export function requestCells(state: TrafficState, vehicleId: Id, cells: CellId[], now: number, main: boolean, yields = false): void {
   const prev = state.requests[vehicleId];
-  state.requests[vehicleId] = { cells, since: prev ? prev.since : now, main };
+  state.requests[vehicleId] = yields ? { cells, since: prev ? prev.since : now, main, yields } : { cells, since: prev ? prev.since : now, main };
 }
 
 export function cancelRequest(state: TrafficState, vehicleId: Id): void {
@@ -57,12 +59,14 @@ export function seize(state: TrafficState, vehicleId: Id, cells: CellId[]): bool
 }
 
 /**
- * Przyznaje oczekujące grupy: od najstarszego zgłoszenia, przy remisie
+ * Przyznaje oczekujące grupy: najpierw jadący prosto (wjeżdżający do pasa WB i wyjeżdżający
+ * z niego ustępują – 3.12, zasada użytkownika), potem od najstarszego zgłoszenia, przy remisie
  * aleja główna, potem numer wózka. Zwraca wózki, które dostały odcinki.
  */
 export function resolve(state: TrafficState): Id[] {
   const order = Object.entries(state.requests).sort(
-    ([va, a], [vb, b]) => a.since - b.since || Number(b.main) - Number(a.main) || (va < vb ? -1 : va > vb ? 1 : 0),
+    ([va, a], [vb, b]) =>
+      Number(!!a.yields) - Number(!!b.yields) || a.since - b.since || Number(b.main) - Number(a.main) || (va < vb ? -1 : va > vb ? 1 : 0),
   );
   const granted: Id[] = [];
   for (const [vehicleId, req] of order) {
