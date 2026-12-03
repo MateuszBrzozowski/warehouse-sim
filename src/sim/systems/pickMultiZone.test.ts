@@ -50,14 +50,14 @@ function run(world: WorldState, engine: Engine, field: Location, limit = 3600) {
 }
 
 describe('kompletator z kilkoma podstrefami', () => {
-  it('przełączanie podstref: klik dodaje, ponowny zabiera, limit 3 liczy każdą', () => {
+  it('przełączanie podstref: klik dodaje, ponowny zabiera, limit 4 liczy każdą', () => {
     const { world } = setup(['A1', 'A2']);
     const kp = world.equipment['KP-01'];
     expect(zonesOf(kp)).toEqual(['A1', 'A2']);
     expect(setPickZone(world, 'KP-01', 'A1')).toEqual({ ok: true });
     expect(zonesOf(kp)).toEqual(['A2']);
-    for (const id of ['KP-02', 'KP-03']) expect(setPickZone(world, id, 'A2')).toEqual({ ok: true });
-    expect(setPickZone(world, 'KP-04', 'A2').ok).toBe(false);
+    for (const id of ['KP-02', 'KP-03', 'KP-04']) expect(setPickZone(world, id, 'A2')).toEqual({ ok: true });
+    expect(setPickZone(world, 'KP-05', 'A2').ok).toBe(false);
   });
 
   it('A1+A2: paleta A1→A2 jedzie od razu na pole, bez P&D', () => {

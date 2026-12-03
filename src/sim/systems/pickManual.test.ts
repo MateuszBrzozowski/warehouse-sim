@@ -82,13 +82,13 @@ describe('kompletacja ręcznie', () => {
     expect(order([laterRoute, fresh, pdB3, pdB2])).toEqual(['T-3', 'T-2', 'T-1', 'T-4']);
   });
 
-  it('podstrefę daje gracz: najwyżej 3, „Odwołaj” zdejmuje', () => {
+  it('podstrefę daje gracz: najwyżej 4, „Odwołaj” zdejmuje', () => {
     const world = setup();
-    for (const id of ['KP-01', 'KP-02', 'KP-03']) expect(setPickZone(world, id, 'A1')).toEqual({ ok: true });
-    expect(setPickZone(world, 'KP-04', 'A1').ok).toBe(false);
+    for (const id of ['KP-01', 'KP-02', 'KP-03', 'KP-04']) expect(setPickZone(world, id, 'A1')).toEqual({ ok: true });
+    expect(setPickZone(world, 'KP-05', 'A1').ok).toBe(false);
     expect(setPickZone(world, 'KP-01', null)).toEqual({ ok: true });
     expect(world.equipment['KP-01'].pickZone).toBeNull();
-    expect(setPickZone(world, 'KP-04', 'A1')).toEqual({ ok: true });
+    expect(setPickZone(world, 'KP-05', 'A1')).toEqual({ ok: true });
   });
 
   it('automat nie daje podstref – także na starcie gry', () => {

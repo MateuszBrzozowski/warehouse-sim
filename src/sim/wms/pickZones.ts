@@ -7,7 +7,8 @@
 // Ostatni wiezie paletę na pole wysyłki.
 //
 // Kompletator ma podstrefę i jeździ tylko w niej – w podstrefie jest najwyżej
-// MAX_PICKERS_PER_SUBZONE kompletatorów, więc limit wózków na aleję nikogo nie blokuje.
+// MAX_PICKERS_PER_SUBZONE kompletatorów (od 3.12 – 4; przy limicie 3 wózków z pracą w alei czasem
+// jeden poczeka na wjazd, ale koła korka nie będzie).
 // Automat co ZONE_BALANCE_EVERY_S przenosi wolnych kompletatorów tam, gdzie czeka więcej
 // pracy; gracz może przypiąć kompletatora do podstrefy na stałe.
 
@@ -42,8 +43,12 @@ export const PICK_SUBZONES: PickSubzone[] = [
 ];
 export const PICK_SUBZONE_IDS = PICK_SUBZONES.map((s) => s.id);
 
-/** Najwięcej kompletatorów w jednej podstrefie (tyle, ile wózków naraz w jednej alei). */
-export const MAX_PICKERS_PER_SUBZONE = 3;
+/**
+ * Najwięcej kompletatorów w jednej podstrefie. 4 we wszystkich (3.12.2026, decyzja gracza): przy flocie
+ * ×4 (26 KP) limit 3 × 8 podstref = 24 zostawiał dwóch bez pracy; ten sam limit wszędzie, bo inaczej
+ * gracz nie zrozumie, czemu mała A ma 4, a duża B 3.
+ */
+export const MAX_PICKERS_PER_SUBZONE = 4;
 
 /** Strefa adresowa stanowisk P&D strefy towaru: "PA-06-001-0-1" = P&D przed aleją A-06, czoło 1, miejsce 1. */
 export const handoverZone = (zone: string): string => `P${zone}`;

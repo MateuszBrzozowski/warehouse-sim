@@ -8,6 +8,7 @@ import { useSimStore } from '../store/simStore';
 import { useWorldIndex } from '../store/worldIndex';
 import { DockPopup } from './DockPopup';
 import { handoverIds } from './handovers';
+import { routeDockStages } from './routeDockStage';
 import { OfficePopup } from './OfficePopup';
 import { VehicleCard } from './VehicleCard';
 import { SubzoneCard } from './SubzoneCard';
@@ -124,6 +125,7 @@ export function HallView() {
   // Plac: TIR-y, ładunek na naczepach, zamknięte doki, zaznaczony TIR.
   const appointments = useSimStore((s) => s.appointments);
   const routes = useSimStore((s) => s.routes);
+  const orders = useSimStore((s) => s.orders);
   const closedDocks = useSimStore((s) => s.snapshot?.closedDocks);
   const seed = useSimStore((s) => s.snapshot?.seed ?? 0);
   const selectedAppointmentId = useSelectionStore((s) => s.selectedAppointmentId);
@@ -181,8 +183,9 @@ export function HallView() {
     const trailerPallets: Record<string, number> = {};
     for (const a of appointments) if (a.dockId) trailerPallets[a.dockId] = world?.locations[a.dockId]?.palletIds.length ?? 0;
     for (const r of routes) if (r.dockId && r.status === 'released') trailerPallets[r.dockId] = world?.locations[r.dockId]?.palletIds.length ?? 0;
-    rendererRef.current?.setYardState({ appointments, routes, trailerPallets, closedDocks: closedDocks ?? [], selectedAppointmentId, seed });
-  }, [appointments, routes, world, closedDocks, selectedAppointmentId, seed]);
+    const stages = routeDockStages(routes, orders, tasks, vehicles);
+    rendererRef.current?.setYardState({ appointments, routes, trailerPallets, closedDocks: closedDocks ?? [], selectedAppointmentId, seed, routeDockStages: stages });
+  }, [appointments, routes, world, closedDocks, selectedAppointmentId, seed, orders, tasks, vehicles]);
 
   useEffect(() => {
     rendererRef.current?.setSelection(selectedBayId);

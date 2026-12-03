@@ -104,11 +104,17 @@ export function aislePitch(c: WarehouseConfig): number {
 
 /** Wspólny parking KP i RT w lewym dolnym rogu, przy biurze: pas wzdłuż (y) i stanowiska po obu stronach. */
 const PARKING_ROW_Y = 129;
-/** Stanowiska wózków kompletacyjnych: co 2,5 m, ślepe odgałęzienia w górę od pasa parkingu. */
-const ORDER_PICKER_STALLS = Array.from({ length: 18 }, (_, i) => 31 + i * 2.5);
+/**
+ * Stanowiska wózków kompletacyjnych: 26 co 2 m (KP ma 1 m szerokości), ślepe odgałęzienia w górę
+ * od pasa parkingu. Od 3.12 miejsca na flotę pod ×4 (26 KP); przy mniejszym ruchu część stoi pusta.
+ */
+const ORDER_PICKER_STALLS = Array.from({ length: 26 }, (_, i) => 28 + i * 2);
 const ORDER_PICKER_STALL_Y = 123;
-/** Stanowiska reach trucków (z ładowaniem): co 6 m, ślepe odgałęzienia w dół od pasa parkingu. */
-const REACH_TRUCK_STALLS = Array.from({ length: 6 }, (_, i) => 36 + i * 6);
+/**
+ * Stanowiska reach trucków (z ładowaniem): 13 co 4 m, ślepe odgałęzienia w dół od pasa parkingu,
+ * naprzeciw co drugiego stanowiska KP (wspólne skrzyżowanie – bliższe niż 1,6 m skleiłyby się w jedno).
+ */
+const REACH_TRUCK_STALLS = Array.from({ length: 13 }, (_, i) => 28 + i * 4);
 const REACH_TRUCK_STALL_Y = 135;
 
 // Układ startowy (178 × 140 m):
@@ -151,29 +157,35 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     { id: 'parking-link', x1: 80, y1: 117.5, x2: 80, y2: PARKING_ROW_Y },
     ...ORDER_PICKER_STALLS.map((x, i) => ({ id: `kp-${i + 1}`, x1: x, y1: PARKING_ROW_Y, x2: x, y2: ORDER_PICKER_STALL_Y })),
     ...REACH_TRUCK_STALLS.map((x, i) => ({ id: `rt-${i + 1}`, x1: x, y1: PARKING_ROW_Y, x2: x, y2: REACH_TRUCK_STALL_Y })),
-    // Postój paleciaków pod buforem, przy ścianie z rampami: dwa stanowiska w lewo od alei głównej.
+    // Postój paleciaków pod buforem, przy ścianie z rampami: trzy stanowiska w lewo od alei głównej.
     { id: 'pt-stall-1', x1: 25.8, y1: 96.5, x2: 7, y2: 96.5 },
-    { id: 'pt-stall-2', x1: 25.8, y1: 99.5, x2: 7, y2: 99.5 },
+    { id: 'pt-stall-2', x1: 25.8, y1: 99, x2: 7, y2: 99 },
+    { id: 'pt-stall-5', x1: 25.8, y1: 101.5, x2: 7, y2: 101.5 },
     // Postój paleciaków wysyłek pod polami (lustro postoju przy przyjęciach): w prawo od prawej alei głównej.
-    { id: 'pt-stall-3', x1: 152.2, y1: 111.5, x2: 171, y2: 111.5 },
-    { id: 'pt-stall-4', x1: 152.2, y1: 114.5, x2: 171, y2: 114.5 },
+    // Ostatnie 1,9 m nad dolną aleją główną (bliżej skleiłoby się z jej skrzyżowaniem).
+    { id: 'pt-stall-3', x1: 152.2, y1: 110.8, x2: 171, y2: 110.8 },
+    { id: 'pt-stall-4', x1: 152.2, y1: 113.2, x2: 171, y2: 113.2 },
+    { id: 'pt-stall-6', x1: 152.2, y1: 115.6, x2: 171, y2: 115.6 },
   ],
   parking: { x: REACH_TRUCK_STALLS[0], y: REACH_TRUCK_STALL_Y },
   dockParking: { x: 7, y: 96.5 },
   // Każdy wózek ma własne stanowisko na końcu ślepego odgałęzienia – poza trasami przejazdu.
   homes: {
     reachTruck: REACH_TRUCK_STALLS.map((x) => ({ x, y: REACH_TRUCK_STALL_Y, heading: Math.PI / 2 })),
-    // PT-01, PT-02 – rozładunek (przy dokach PZ), PT-03, PT-04 – załadunek (przy dokach WZ).
+    // PT-01, PT-02 – rozładunek (przy dokach PZ), PT-03, PT-04 – załadunek (przy dokach WZ);
+    // przy większej flocie PT-05 rozładunek, PT-06 załadunek.
     palletTruck: [
       { x: 7, y: 96.5, heading: Math.PI },
-      { x: 7, y: 99.5, heading: Math.PI },
-      { x: 171, y: 111.5, heading: 0 },
-      { x: 171, y: 114.5, heading: 0 },
+      { x: 7, y: 99, heading: Math.PI },
+      { x: 171, y: 110.8, heading: 0 },
+      { x: 171, y: 113.2, heading: 0 },
+      { x: 7, y: 101.5, heading: Math.PI },
+      { x: 171, y: 115.6, heading: 0 },
     ],
     orderPicker: ORDER_PICKER_STALLS.map((x) => ({ x, y: ORDER_PICKER_STALL_Y, heading: -Math.PI / 2 })),
   },
   // Jeden wjazd do magazynu: z drogi od dołu, portiernia pod linią dolnej ściany hali, za nią
-  // skrzyżowanie (y 150): w górę aleja placu przyjęć – parking na 12 TIR-ów po zachodniej stronie,
+  // skrzyżowanie (y 150): w górę aleja placu przyjęć – parking na 24 TIR-y po zachodniej stronie,
   // plac manewrowy przed dokami PZ; w prawo droga pod halą i w górę wzdłuż prawej ściany
   // do podjazdów pod doki WZ (bez parkingu). Ta sama droga z powrotem do portierni.
   yard: {
@@ -184,9 +196,10 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     gateY: 163,
     gateBox: { x: -58, y: 158, w: 9, h: 9 },
     parkingX: -62,
-    parkingFirstY: 40,
+    // 24 stanowiska (od 3.12; wcześniej 12 od y 40): od y 14 (nad nimi napis) do 152 (budka portierni od y 158).
+    parkingFirstY: 14,
     parkingPitch: 6,
-    parkingCount: 12,
+    parkingCount: 24,
     approachGap: 18,
     rampGap: 0.3,
     serviceRoad: { y: 150, offsetX: 45, topY: 6 },
@@ -222,14 +235,14 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
   areas: [
     // Bufor na wysokości doków PZ (y 29–93): każdy dok ma w nim swój pas buforowy.
     { id: 'inbound-buffer', kind: 'inboundBuffer', label: 'Bufor przyjęć', x: 4, y: 27, w: 17.2, h: 68 },
-    { id: 'pallet-truck-parking', kind: 'charging', label: 'Postój PT', x: 4, y: 95.4, w: 8, h: 5.2 },
-    { id: 'pallet-truck-parking-wz', kind: 'charging', label: 'Postój PT', x: 166, y: 110.4, w: 8, h: 5.2 },
+    { id: 'pallet-truck-parking', kind: 'charging', label: 'Postój PT', x: 4, y: 95.4, w: 8, h: 7.2 },
+    { id: 'pallet-truck-parking-wz', kind: 'charging', label: 'Postój PT', x: 166, y: 110.2, w: 8, h: 6.4 },
     // Kwarantanna w lewym górnym rogu, nad buforem przyjęć, dosunięta do górnej i lewej ściany.
     { id: 'quarantine', kind: 'quarantine', label: 'Kwarantanna', x: 0, y: 0, w: 22, h: 26 },
     { id: 'staging', kind: 'staging', label: 'Pola wysyłek', x: 156.8, y: 11, w: 17.2, h: 99 },
     // Parking przy biurze: KP nad pasem parkingu, RT (z ładowaniem) pod nim.
-    { id: 'order-picker-parking', kind: 'charging', label: 'Postój KP', x: 29.5, y: 121.5, w: 46, h: 5 },
-    { id: 'charging', kind: 'charging', label: 'Postój RT', x: 32, y: 132, w: 38, h: 6.5 },
+    { id: 'order-picker-parking', kind: 'charging', label: 'Postój KP', x: 27, y: 121.5, w: 52, h: 5 },
+    { id: 'charging', kind: 'charging', label: 'Postój RT', x: 26.8, y: 132, w: 50.4, h: 6.5 },
     // Zwroty i palety puste: cały prawy dolny róg, pod polami odkładczymi, na prawo od strefy C.
     { id: 'returns', kind: 'returns', label: 'Zwroty i palety puste', x: 155, y: 119, w: 23, h: 21 },
     // Biuro i socjal w lewym dolnym rogu, dosunięte do lewej i dolnej ściany (wejście z zewnątrz).

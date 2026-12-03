@@ -164,9 +164,12 @@ function releasePalletTrucks(world: WorldState): void {
  * Paleciak przypięty do załadunku trasy nie jest wolny – zostaje przy swoim TIR-ze (gracz może go przestawić).
  */
 function assignPalletTrucks(world: WorldState): void {
-  // Paleciak, z którego zszedł człowiek (koniec zmiany bez zmiennika), oddaje TIR-a innemu.
+  // Paleciak, z którego zszedł człowiek (koniec zmiany bez zmiennika), oddaje TIR-a innemu –
+  // razem z kontrolą tej dostawy (3.12: zostawał „kontrolującym” bez człowieka).
   for (const e of Object.values(world.equipment)) {
-    if (e.type === 'palletTruck' && e.assignedAppointmentId && !e.taskId && !manned(world, e)) e.assignedAppointmentId = null;
+    if (e.type !== 'palletTruck' || e.taskId || manned(world, e)) continue;
+    if (e.checkingAppointmentId && e.checkingAppointmentId === e.assignedAppointmentId && !e.checkPalletId) stopChecking(e);
+    if (e.assignedAppointmentId) e.assignedAppointmentId = null;
   }
   if (world.manual?.palletTrucks) return; // paleciak dostaje TIR-a tylko na polecenie gracza
   const free = Object.values(world.equipment)

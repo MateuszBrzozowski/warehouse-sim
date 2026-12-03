@@ -271,9 +271,9 @@ describe('plac przed halą', () => {
   const yard = layout.yard;
   const L = yard.truck.cabM + yard.truck.trailerM;
 
-  it('leży w całości po lewej od hali, z portiernią i 12 stanowiskami parkingu', () => {
+  it('leży w całości po lewej od hali, z portiernią i 24 stanowiskami parkingu', () => {
     expect(yard.bounds.x + yard.bounds.w).toBeLessThanOrEqual(0);
-    expect(yard.parking).toHaveLength(12);
+    expect(yard.parking).toHaveLength(24);
     const inside = (x: number, y: number) =>
       x >= yard.bounds.x && x <= yard.bounds.x + yard.bounds.w && y >= yard.bounds.y && y <= yard.bounds.y + yard.bounds.h;
     for (const p of yard.parking) {

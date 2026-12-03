@@ -24,6 +24,18 @@ export const DEFAULT_WORLDGEN: WorldGenConfig = {
   stock: DEFAULT_STOCK_CONFIG,
 };
 
+/**
+ * Flota według ruchu (3.12.2026): przy ×1 6 RT, 4 PT, 18 KP; przy ×4 (ok. 2000 palet na dobę)
+ * 13 RT, 6 PT, 26 KP – z czasów czynności zmierzonych w grze (RT 243 s na rozlokowanie, KP 20,7 s
+ * na karton), ok. 22,5 h pracy wózka na dobę i 15% zapasu. Pomiędzy – liniowo, w górę.
+ * Na planie są stanowiska dla największej floty; przy mniejszej część stoi pusta.
+ */
+export function fleetFor(trafficScale: number): { reachTruck: number; palletTruck: number; orderPicker: number } {
+  const f = Math.min(1, Math.max(0, (trafficScale - 1) / 3));
+  const lerp = (a: number, b: number) => Math.ceil(a + (b - a) * f - 1e-9);
+  return { reachTruck: lerp(6, 13), palletTruck: lerp(4, 6), orderPicker: lerp(18, 26) };
+}
+
 export function createInitialWorld(seed: number, config: WorldGenConfig = DEFAULT_WORLDGEN, trafficScale = 1): WorldState {
   const world = createEmptyWorld(seed);
   if (trafficScale !== 1) world.trafficScale = trafficScale;
@@ -41,19 +53,20 @@ export function createInitialWorld(seed: number, config: WorldGenConfig = DEFAUL
   world.nextSsccNo = Object.keys(pallets).length + 1;
   // Flota startowa: reach trucki na postoju RT, paleciaki przy dokach (dwa do rozładunku przy PZ,
   // dwa do załadunku przy WZ), wózki kompletacyjne na postoju KP.
-  (layout.homes.reachTruck ?? []).forEach((p, i) => {
+  const fleet = fleetFor(trafficScale);
+  (layout.homes.reachTruck ?? []).slice(0, fleet.reachTruck).forEach((p, i) => {
     const truck = createReachTruck(`RT-${String(i + 1).padStart(2, '0')}`, p.x, p.y);
     truck.heading = p.heading ?? truck.heading;
     world.equipment[truck.id] = truck;
   });
-  (layout.homes.palletTruck ?? []).forEach((p, i) => {
+  (layout.homes.palletTruck ?? []).slice(0, fleet.palletTruck).forEach((p, i) => {
     const truck = createPalletTruck(`PT-${String(i + 1).padStart(2, '0')}`, p.x, p.y);
     truck.heading = p.heading ?? truck.heading;
     // Połowa paleciaków rozładowuje dostawy, połowa ładuje trasy (stoją przy swoich dokach).
     truck.roles = p.x < layout.width / 2 ? ['unload'] : ['load'];
     world.equipment[truck.id] = truck;
   });
-  (layout.homes.orderPicker ?? []).forEach((p, i) => {
+  (layout.homes.orderPicker ?? []).slice(0, fleet.orderPicker).forEach((p, i) => {
     const truck = createOrderPicker(`KP-${String(i + 1).padStart(2, '0')}`, p.x, p.y);
     truck.heading = p.heading ?? truck.heading;
     world.equipment[truck.id] = truck;

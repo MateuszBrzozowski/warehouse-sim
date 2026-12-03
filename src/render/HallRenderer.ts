@@ -24,6 +24,8 @@ const FOCUS_SCALE = 18; // px/m przy „Idź do lokacji”
 const AISLE_LABEL_MIN_SCALE = 6;
 const DOCK_LABEL_MIN_SCALE = 7;
 const VEHICLE_LABEL_MIN_SCALE = 4;
+/** Wózek na swoim postoju: numer od tego przybliżenia (piksele na metr). */
+const PARKED_LABEL_MIN_SCALE = 22;
 const VEHICLE_HIT_RADIUS_M = 2;
 const TRUCK_HIT_RADIUS_M = 7;
 
@@ -62,6 +64,8 @@ export interface YardState {
   selectedAppointmentId: Id | null;
   /** Seed świata – z niego tablice rejestracyjne TIR-ów. */
   seed: number;
+  /** Etap trasy na doku WZ (kolor i litera), gdy jej TIR stoi pod rampą. */
+  routeDockStages?: Record<Id, RouteDockStage>;
 }
 
 /** strefy = kolor strefy; zapełnienie = ten sam kolor, tym mocniejszy, im więcej palet w gnieździe. */
@@ -95,9 +99,24 @@ const SELECTED_ROUTE_COLOR = '#f2a93b';
 /**
  * Etap dostawy na doku PZ (2.12): kolor kwadratu doku i litera przy numerze.
  * C – TIR czeka na rozładunek, R – rozładunek, K – kontrola, P – dokumenty PZ.
+ * Etap trasy na doku WZ (3.12) – liczy go widok (ui/routeDockStage.ts), TIR stoi pod rampą:
+ * W – czeka, kompletacja trwa, nikt nie ładuje; Z – ładują, kompletacja jeszcze trwa;
+ * G – wszystko skompletowane, nikt nie ładuje (trzeba dać paleciak); Ł – wszystko skompletowane,
+ * trwa załadunek; D – dokumenty WZ (do zlecenia albo w biurze).
  */
-type DockStage = 'C' | 'R' | 'K' | 'P';
-const DOCK_STAGE_COLORS: Record<DockStage, string> = { C: '#9aa3ad', R: '#16357a', K: '#8e44ad', P: '#e6b800' };
+export type RouteDockStage = 'W' | 'Z' | 'G' | 'Ł' | 'D';
+type DockStage = 'C' | 'R' | 'K' | 'P' | RouteDockStage;
+const DOCK_STAGE_COLORS: Record<DockStage, string> = {
+  C: '#9aa3ad',
+  R: '#16357a',
+  K: '#8e44ad',
+  P: '#e6b800',
+  W: '#9aa3ad',
+  Z: '#1f8a8a',
+  G: '#d94a3d',
+  Ł: '#16357a',
+  D: '#e6b800',
+};
 /** Palety w pasie bufora: czeka na kontrolę (fiolet), sprawdzona – czeka na rozlokowanie (zieleń). */
 const BUFFER_CHECK_COLOR = '#8e44ad';
 const BUFFER_PUTAWAY_COLOR = '#22a045';
@@ -386,6 +405,7 @@ export class HallRenderer {
       const s = dockStageOf(a);
       if (s) stages.set(a.dockId!, s);
     }
+    for (const [dockId, s] of Object.entries(state.routeDockStages ?? {})) stages.set(dockId, s);
     const key = (m: Map<Id, DockStage>) => [...m].map(([d, s]) => `${d}:${s}`).sort().join(',');
     const docksChanged = state.closedDocks.join(',') !== this.yardState.closedDocks.join(',') || key(stages) !== key(this.dockStages);
     this.yardState = state;
@@ -1036,7 +1056,9 @@ export class HallRenderer {
         this.vehicleRing.circle(at.x, at.y, 2.2).stroke({ width: 0.3, color: ROUTE_COLOR });
       }
 
-      const visible = c.scale >= VEHICLE_LABEL_MIN_SCALE;
+      // Na postoju wózki stoją co 2 m (KP) – numer dopiero przy dużym przybliżeniu, żeby się nie zlewały.
+      const parked = Math.hypot(at.x - v.home.x, at.y - v.home.y) < 0.5;
+      const visible = c.scale >= (parked ? PARKED_LABEL_MIN_SCALE : VEHICLE_LABEL_MIN_SCALE);
       sprite.label.visible = visible;
       if (visible) {
         const p = c.worldToScreen(at.x, at.y);

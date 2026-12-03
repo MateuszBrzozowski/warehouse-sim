@@ -194,13 +194,14 @@ worker.onmessage = (event: MessageEvent<SimEvent>) => {
 const seedParam = Number(new URLSearchParams(location.search).get('seed'));
 const seed = Number.isFinite(seedParam) && seedParam > 0 ? seedParam : Date.now() % 2 ** 31;
 // ?debug: start z pełnym automatem (schowany przed graczem, zostaje do prób i debugowania).
-// ?ruch=1.5: skala ruchu (tras, towaru i dostaw), ?obsada=pelna: człowiek na każdym wózku na każdej zmianie.
+// Od 3.12.2026 gra startuje na pełno: ruch ×4 (ok. 2000 palet na dobę), flota pod ten ruch
+// i człowiek na każdym wózku na każdej zmianie. ?ruch=1 – mniejszy ruch (i flota), ?obsada=domyslna – mniej ludzi.
 const params = new URLSearchParams(location.search);
 const scaleParam = Number(params.get('ruch'));
 send({
   type: 'init',
   seed,
   auto: params.has('debug'),
-  trafficScale: Number.isFinite(scaleParam) && scaleParam > 0 ? scaleParam : 1,
-  fullCrew: params.get('obsada') === 'pelna',
+  trafficScale: Number.isFinite(scaleParam) && scaleParam > 0 ? scaleParam : 4,
+  fullCrew: params.get('obsada') !== 'domyslna',
 });

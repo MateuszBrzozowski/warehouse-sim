@@ -118,7 +118,10 @@ export function createVehicleSystem(graph: Graph): System {
 
     // Kontrola przy rozładunku (2.12): paleciak stoi przy odstawionej palecie i ją sprawdza – nie wraca na postój
     // (trzyma odcinek pod sobą); po kontroli całej dostawy (checkMode zdjęty) wraca.
-    for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq) && !(eq.checkingAppointmentId && eq.checkMode)) planReturn(world, graph, eq);
+    // Schodzący ze zmiany (3.12) kończy sprawdzaną paletę i zjeżdża na postój – tam wózek przejmuje
+    // następna zmiana. Wcześniej stał przy palecie: nowej palety nie weźmie, a wózka nikt nie przejmował.
+    const staysAtPallet = (eq: Equipment) => !!eq.checkingAppointmentId && !!eq.checkMode && (!!eq.checkPalletId || crewReady(world, eq));
+    for (const eq of fleet) if (!eq.taskId && !eq.motion && !atHome(eq) && !staysAtPallet(eq)) planReturn(world, graph, eq);
     tryAisleShortcuts(world, graph, traffic.net, fleet);
     traffic.step(world, fleet);
     tryOvertakes(world, graph, traffic.net, fleet);

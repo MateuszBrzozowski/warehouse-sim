@@ -233,18 +233,19 @@ describe('portiernia: kogo wpuścić na plac', () => {
     runUntil(engine, () => early.truck?.stage === 'docked', 900);
   });
 
-  it('przy pełnym parkingu i zamkniętych dokach odsyła, a gdy zwolni się miejsce, automat wzywa i TIR dojeżdża pod dok', () => {
+  it('przy pełnym parkingu i zamkniętych dokach odsyła, a gdy zwolni się miejsce, automat wzywa i TIR wraca na plac', () => {
     const { world, engine } = setupInbound();
     openOnly(world, []);
     const sku = foodSku(world);
     const parked = Array.from({ length: world.layout.yard.parking.length }, () => addAppointment(world, world.time, [{ skuId: sku, pallets: 1 }]));
-    runUntil(engine, () => parked.every((a) => a.truck?.stage === 'parked'), 1800);
+    runUntil(engine, () => parked.every((a) => a.truck?.stage === 'parked'), 5400);
     const late = addAppointment(world, world.time, [{ skuId: sku, pallets: 1 }]);
     runUntil(engine, () => late.truck?.stage === 'external', 900);
 
     openOnly(world, inboundDocks(world));
     runUntil(engine, () => late.truck?.stage === 'returning', 1800);
-    const back = runUntil(engine, () => late.truck?.stage === 'docked', 3600);
+    // 24 miejsca parkingu, 16 doków: wezwany wraca na plac i czeka w kolejce (w teście nikt nie rozładowuje).
+    const back = runUntil(engine, () => late.truck?.stage === 'parked' || late.truck?.stage === 'docked', 3600);
     expect(back).toBeGreaterThan(600); // dojazd z parkingu zewnętrznego
   });
 
@@ -256,7 +257,7 @@ describe('portiernia: kogo wpuścić na plac', () => {
 
     const sku = foodSku(world);
     const more = Array.from({ length: world.layout.yard.parking.length - 1 }, () => addAppointment(world, world.time, [{ skuId: sku, pallets: 1 }]));
-    runUntil(engine, () => more.every((a) => a.truck?.stage === 'parked'), 1800);
+    runUntil(engine, () => more.every((a) => a.truck?.stage === 'parked'), 5400);
     const extra = addAppointment(world, world.time, [{ skuId: sku, pallets: 1 }]);
     runUntil(engine, () => extra.truck?.stage === 'external', 900);
     for (let i = 0; i < 600; i++) engine.step();
