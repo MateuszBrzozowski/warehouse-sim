@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { sampleMotion } from '../movement/motion';
 import { Rng } from '../rng';
 import { addAppointment, foodSku, runUntil, setupInbound } from '../testing/inboundFixtures';
-import { assignDock, bufferRoom, callTruck, chooseDock, freeDocks, REGISTRATION_SECONDS, setDispatchMode, setDockOpen } from './yard';
+import { assignDock, bufferRoom, callTruck, chooseDock, DOCK_TURN_LOST_S, freeDocks, parkingShare, REGISTRATION_SECONDS, setDispatchMode, setDockOpen } from './yard';
+import { previousInBuffer } from './inbound';
+import { DEFAULT_INBOUND_CONFIG, generateDayAppointments, scaledInboundWindows } from '../worldgen/appointments';
+import type { InboundAppointment, WorldState } from '../model/types';
 
 const inboundDocks = (world: ReturnType<typeof setupInbound>['world']) =>
   world.layout.docks.filter((d) => d.kind === 'inbound').map((d) => d.id);
@@ -270,5 +273,85 @@ describe('portiernia: kogo wpuścić na plac', () => {
     const a = addAppointment(world, world.time, [{ skuId: foodSku(world), pallets: 1 }]);
     engine.step();
     expect(callTruck(world, a.id).ok).toBe(false);
+  });
+});
+
+describe('serie dostaw (3.12.2026)', () => {
+  /** Awizacja z przydziałem serii: dok i numer serii jak z planu dnia. */
+  const seriesAppointment = (world: WorldState, eta: number, dockId: string, series: number, slotStart = eta): InboundAppointment => {
+    const a = addAppointment(world, eta, [{ skuId: foodSku(world), pallets: 2 }], slotStart);
+    a.plannedDockId = dockId;
+    a.series = series;
+    return a;
+  };
+
+  it('TIR jedzie pod swój dok z serii, nie pod pierwszy wolny', () => {
+    const { world, engine } = setupInbound();
+    const a = seriesAppointment(world, world.time, 'PZ-05', 1);
+    runUntil(engine, () => a.truck?.stage === 'docked', 1200);
+    expect(a.dockId).toBe('PZ-05');
+  });
+
+  it('TIR drugiej serii czeka na parkingu, aż był TIR pierwszej serii z jego doku', () => {
+    const { world, engine } = setupInbound();
+    const first = seriesAppointment(world, world.time + 1800, 'PZ-02', 1, world.time + 1200);
+    const second = seriesAppointment(world, world.time, 'PZ-02', 2, world.time + 1500);
+    runUntil(engine, () => second.truck?.stage === 'parked', 1200);
+    expect(second.dockId).toBeNull();
+    runUntil(engine, () => first.truck?.stage === 'docked', 3600);
+    expect(first.dockId).toBe('PZ-02');
+    expect(second.truck?.stage).toBe('parked'); // dok zajęty przez pierwszego
+  });
+
+  it('spóźniony o ponad godzinę traci kolejkę – następny z serii podjeżdża', () => {
+    const { world, engine } = setupInbound();
+    const late = seriesAppointment(world, world.time + 5 * 3600, 'PZ-03', 1, world.time);
+    const next = seriesAppointment(world, world.time, 'PZ-03', 2, world.time + 600);
+    runUntil(engine, () => next.truck?.stage === 'parked', 1200);
+    expect(next.dockId).toBeNull();
+    runUntil(engine, () => next.truck?.stage === 'docked', DOCK_TURN_LOST_S + 1200);
+    expect(next.dockId).toBe('PZ-03');
+    expect(late.dockId).toBeNull();
+  });
+
+  it('zamknięty dok: awizacja idzie do kolejki sąsiedniego otwartego', () => {
+    const { world, engine } = setupInbound();
+    setDockOpen(world, 'PZ-04', false);
+    const a = seriesAppointment(world, world.time, 'PZ-04', 1);
+    runUntil(engine, () => a.truck?.stage === 'docked', 1200);
+    expect(a.dockId).toBe('PZ-05');
+  });
+
+  it('automat parkuje dostawy tylko na swojej połowie parkingu, kolejne jadą na parking zewnętrzny', () => {
+    const { world, engine } = setupInbound();
+    const half = parkingShare(world);
+    // Wszyscy z tego samego doku i dalszych serii – czekają na pierwszego, który jeszcze nie przyjechał.
+    seriesAppointment(world, world.time + 10 * 3600, 'PZ-01', 1, world.time + 1800);
+    const waiting = Array.from({ length: half }, (_, k) => seriesAppointment(world, world.time, 'PZ-01', k + 2, world.time + 1900 + k));
+    runUntil(engine, () => waiting.every((a) => a.truck?.stage === 'parked'), 3600);
+    const extra = seriesAppointment(world, world.time, 'PZ-01', half + 2, world.time + 2000);
+    runUntil(engine, () => extra.truck?.stage === 'external', 1200);
+  });
+
+  it('plan dnia przydziela doki po kolei: 16 awizacji to seria', () => {
+    const world = setupInbound().world;
+    const docks = inboundDocks(world).sort();
+    const plan = generateDayAppointments(new Rng(1), world, 0, 0, { ...DEFAULT_INBOUND_CONFIG, perDay: docks.length + 3 }, scaledInboundWindows(2));
+    expect(plan.length).toBeGreaterThan(docks.length);
+    plan.forEach((a, k) => {
+      expect(a.plannedDockId).toBe(docks[k % docks.length]);
+      expect(a.series).toBe(Math.floor(k / docks.length) + 1);
+    });
+  });
+
+  it('paleta poprzedniej dostawy w buforze wstrzymuje rozładunek automatu', () => {
+    const { world, engine } = setupInbound(true);
+    const first = seriesAppointment(world, world.time, 'PZ-06', 1);
+    runUntil(engine, () => first.truck?.stage === 'docked', 1200);
+    runUntil(engine, () => first.palletIds.every((id) => world.locations[world.pallets[id].locationId!]?.type === 'buffer'), 3600);
+    // Druga dostawa pod tym samym dokiem, zanim reach trucki rozwiozą pierwszą.
+    const second = seriesAppointment(world, world.time, 'PZ-06', 2);
+    second.dockId = 'PZ-06';
+    expect(previousInBuffer(world, second)).toBe(true);
   });
 });

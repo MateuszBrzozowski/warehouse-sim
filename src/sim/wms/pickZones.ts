@@ -26,12 +26,13 @@ export interface PickSubzone {
 
 /** Podstrefy w kolejności wężyka w każdej strefie. */
 export const PICK_SUBZONES: PickSubzone[] = [
-  // Granice w A po alejach parzystych: przekazanie zawsze po lewej stronie A, przy alei
-  // poprzecznej (po prawej do alei głównej dochodzą pasy pól wysyłek).
-  { id: 'A1', zone: 'A', from: 1, to: 4 },
-  { id: 'A2', zone: 'A', from: 5, to: 10 },
-  { id: 'A3', zone: 'A', from: 11, to: 14 },
-  { id: 'A4', zone: 'A', from: 15, to: 20 },
+  // A po równo, po 5 alej (decyzja gracza 3.12.2026). Wężyk podstrefy z nieparzystą liczbą alej
+  // kończy się po drugiej stronie, więc przekazanie A1→A2 i A3→A4 stoi przy alei głównej (od
+  // strony pól wysyłek), a A2→A3 przy alei poprzecznej – P&D jest tam, gdzie kończy się wężyk.
+  { id: 'A1', zone: 'A', from: 1, to: 5 },
+  { id: 'A2', zone: 'A', from: 6, to: 10 },
+  { id: 'A3', zone: 'A', from: 11, to: 15 },
+  { id: 'A4', zone: 'A', from: 16, to: 20 },
   // Granice w B po alejach nieparzystych: przekazanie zawsze po prawej, przy alei poprzecznej
   // (po lewej na alei głównej wjeżdżają pasy bufora przyjęć).
   { id: 'B1', zone: 'B', from: 1, to: 7 },

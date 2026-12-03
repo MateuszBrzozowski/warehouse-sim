@@ -97,13 +97,25 @@ export function heldBy(state: TrafficState, vehicleId: Id): CellId[] {
  * Jeden tor w obie strony (pas przy doku przyjęć) jak szlak jednotorowy: cały przejazd
  * aż do miejsca pracy (albo do zjazdu z toru) to jedna grupa – kto wjeżdża, ma wolną
  * drogę do celu, więc dwa wózki nie spotkają się czołowo.
+ * Zatoczka P&D (3.12.2026): wjazd, praca przy palecie i wyjazd aż do odcinka za skrzyżowaniem
+ * to jedna grupa – pracujący trzyma skrzyżowanie przed zatoczką, więc następny czeka przed nim
+ * (a nie w nim) i nikt nie zatrzyma wyjeżdżającego. Od strony pól wysyłek kratka zatoczki jest
+ * sklejona z wylotem pola i bez tego KP z pola stawał w skrzyżowaniu, czekając na zatoczkę,
+ * a ten w zatoczce – na skrzyżowanie.
  */
 export function claimGroups(net: CellNet, visits: CellVisit[]): CellVisit[][] {
   const groups: CellVisit[][] = [];
   let pending: CellVisit[] = [];
+  let inBay = false;
   for (const v of visits) {
     pending.push(v);
     const cell = net.cells.get(v.cell);
+    if (cell?.bay) {
+      inBay = true;
+      continue;
+    }
+    if (inBay && cell?.kind !== 'lane') continue;
+    inBay = false;
     if (cell?.kind !== 'junction' && !v.turn && !(cell?.single && !v.stop)) {
       groups.push(pending);
       pending = [];

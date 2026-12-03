@@ -49,6 +49,8 @@ export interface Cell {
   aisleKey?: string;
   /** Odcinek jednego toru w obie strony: zajmowany razem z dalszymi aż do miejsca pracy. */
   single?: boolean;
+  /** Odcinek zatoczki P&D: wjazd, praca i wyjazd razem ze skrzyżowaniem przed nią to jedna grupa. */
+  bay?: boolean;
 }
 
 interface Seg {
@@ -150,6 +152,7 @@ export function buildCells(graph: Graph): CellNet {
         const b = from + (i + 1) * step;
         const cell: Cell = { id, kind: 'lane', track: t.id, from: a, to: b, aisleKey: edgeKeyAt(t, (a + b) / 2) };
         if (t.twin !== undefined) cell.single = true;
+        if (t.bay) cell.bay = true;
         cells.set(id, cell);
         out.push({ from: a, to: b, cell: id });
       }

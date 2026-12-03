@@ -10,7 +10,7 @@ import { createInitialWorld } from '../worldgen/world';
 import { WAVE_KINDS } from '../worldgen/contract';
 import { generateWaveOrders } from '../worldgen/orders';
 import { assignRouteDock } from './outbound';
-import { OUTBOUND_PARKING_RESERVE, OUTBOUND_TRUCK_BEFORE_CUTOFF_S, plannedTruckArrival } from './yard';
+import { OUTBOUND_PARKING_RESERVE, OUTBOUND_TRUCK_BEFORE_CUTOFF_S, parkingShare, plannedTruckArrival } from './yard';
 
 /** Zajmuje wszystkie doki WZ trasami w toku (cut-off daleko – ich TIR-y jeszcze nie jadą). */
 function fillDocks(world: WorldState): Route[] {
@@ -57,7 +57,8 @@ describe('TIR-y tras na placu', () => {
   it('wczesny TIR nie zajmuje rezerwy dla punktualnych – czeka na zewnątrz i wraca na wezwanie', () => {
     const { world, engine } = setupOutbound();
     const busy = fillDocks(world);
-    fillParking(world, world.layout.yard.parking.length - OUTBOUND_PARKING_RESERVE);
+    // TIR-y tras mają połowę parkingu (druga dla dostaw); zostaje w niej rezerwa dla punktualnych.
+    fillParking(world, parkingShare(world) - OUTBOUND_PARKING_RESERVE);
     const { route: early } = addRoute(world, world.time + 5 * 3600, [{ skuId: pickableSku(world), cartons: 5 }]);
     early.truckEta = world.time;
     runUntil(engine, () => early.truck?.stage === 'external', 1800);

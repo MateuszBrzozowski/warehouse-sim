@@ -53,6 +53,8 @@ export interface Track {
   dy: number;
   /** Jeden tor w obie strony: ten sam tor w przeciwnym kierunku (te same węzły, te same odcinki). */
   twin?: number;
+  /** Zatoczka stanowiska P&D (krótki ślepy wjazd): pracujący w niej trzyma skrzyżowanie przed nią, aż wyjedzie. */
+  bay?: boolean;
 }
 
 export interface Graph {
@@ -258,7 +260,9 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
     for (let i = 1; i < ids.length; i++) dist.push(dist[i - 1] + Math.hypot(nodes[ids[i]].x - nodes[ids[i - 1]].x, nodes[ids[i]].y - nodes[ids[i - 1]].y));
     const dx = d.line.horiz ? d.sign : 0;
     const dy = d.line.horiz ? 0 : d.sign;
-    tracks.push({ id: tracks.length, nodes: ids, dist, length: dist[dist.length - 1] ?? 0, dx, dy });
+    const track: Track = { id: tracks.length, nodes: ids, dist, length: dist[dist.length - 1] ?? 0, dx, dy };
+    if (d.line.lanes.some((l) => l.id.startsWith('handover-'))) track.bay = true;
+    tracks.push(track);
   }
   // Jeden tor w obie strony: tory „tam” i „z powrotem” to bliźniaki (kolejne definicje tej samej linii).
   for (let i = 0; i + 1 < defs.length; i++) {

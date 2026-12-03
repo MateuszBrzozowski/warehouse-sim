@@ -9,7 +9,7 @@ import { formatClock } from '../sim/time';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { DocksPanel } from './DocksPanel';
-import { freeDockIds } from './dockUtils';
+import { freeDockIds, seriesHint } from './dockUtils';
 import { TruckTimes } from './TruckTimes';
 
 const hhmm = (t: number) => formatClock(t).slice(0, 5);
@@ -55,6 +55,7 @@ function Details({ item, now }: { item: YardItem; now: number }) {
         <span className="row muted">
           {pallets} palet · okno {hhmm(a.slotStart)} · <span className={p.tone}>{p.text}</span>
         </span>
+        <SeriesHint a={a} />
       </>
     );
   }
@@ -257,4 +258,14 @@ export function YardTab() {
       </ul>
     </section>
   );
+}
+
+/** Dok z serii dostaw i czy TIR już może pod niego podjechać. */
+function SeriesHint({ a }: { a: InboundAppointment }) {
+  const world = useSimStore((s) => s.world);
+  const snapshot = useSimStore((s) => s.snapshot);
+  const appointments = useSimStore((s) => s.appointments);
+  if (!world || !snapshot) return null;
+  const hint = seriesHint(world, snapshot, appointments, a);
+  return hint ? <span className={`row small ${hint.tone}`}>{hint.text}</span> : null;
 }

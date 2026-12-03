@@ -6,13 +6,22 @@
 import type { ContractRoute, Id, Order, OrderLine, Route, SimTime, Sku, Wave, WaveKind, WorldState } from '../model/types';
 import type { Rng } from '../rng';
 import { SECONDS_PER_DAY } from '../time';
-import { DEFAULT_INBOUND_CONFIG, weightedPick, type InboundConfig } from './appointments';
+import { DEFAULT_INBOUND_CONFIG, type InboundConfig } from './appointments';
 import { dayVolume, WAVE_SPECS, waveOrdersAt } from './contract';
 import { cartonsPerPallet, DEFAULT_SKU_CONFIG } from './skus';
 import { planPickPallets } from '../wms/picking';
 
 export interface OutboundConfig {
-  linesPerStore: [number, number];
+  /**
+   * Od jakiej części palety (średnie zamówienie sklepu na falę) towar idzie pełnymi paletami:
+   * sklep zamawia całą paletę rzadziej (z prawdopodobieństwem), zamiast co fala kilku kartonów.
+   */
+  fullPalletFrom: number;
+  /**
+   * Najmniejsza linia kartonowa: towar, którego sklep sprzedaje mniej, zamawia rzadziej
+   * (z prawdopodobieństwem), po tyle kartonów naraz.
+   */
+  minLineCartons: number;
   /**
    * Przyjazd TIR-a trasy względem awizacji (godzina przed cut-off): część dużo wcześniej
    * (był w pobliżu, rozładował się blisko), część spóźniona, reszta mniej więcej na czas.
@@ -25,7 +34,8 @@ export interface OutboundConfig {
 }
 
 export const DEFAULT_OUTBOUND_CONFIG: OutboundConfig = {
-  linesPerStore: [25, 60],
+  fullPalletFrom: 0.01,
+  minLineCartons: 4,
   truckEarlyShare: 0.25,
   truckEarlyMinutes: [60, 240],
   truckLateShare: 0.1,
@@ -84,6 +94,7 @@ export function generateWaveOrders(
   const planned: ContractRoute[] = contract.routes.filter((r) => r.wave === kind);
   const stores = planned.reduce((s, r) => s + r.stores.length, 0);
   const perStore = waveCartons(world, kind, departDay) / Math.max(1, stores);
+  const weightSum = skus.reduce((sum, sku) => sum + sku.avgDailyCartons, 0);
 
   const wave: Wave = {
     id: `FA-${String(world.nextWaveNo++).padStart(4, '0')}`,
@@ -96,7 +107,7 @@ export function generateWaveOrders(
   const routes: Route[] = [];
   const orders: Order[] = [];
   for (const cr of planned) {
-    const lines = cr.stores.map(() => storeLines(rng, skus, perStore * (0.7 + 0.6 * rng.next()), config));
+    const lines = cr.stores.map(() => storeLines(rng, skus, perStore * (0.7 + 0.6 * rng.next()), weightSum, config));
     const d = fitTrailer(world, { stores: [...cr.stores], lines });
     const cutoff: SimTime = dayStart + cr.departSecond;
     const route: Route = {
@@ -149,21 +160,24 @@ function fitTrailer<T extends { stores: string[]; lines: OrderLine[][] }>(world:
   return n === d.stores.length ? d : { ...d, stores: d.stores.slice(0, n), lines: d.lines.slice(0, n) };
 }
 
-/** Linie zamówienia sklepu: SKU losowane według rotacji, kartony z budżetu sklepu proporcjonalnie do rotacji. */
-function storeLines(rng: Rng, skus: Sku[], budget: number, config: OutboundConfig): OrderLine[] {
-  const count = Math.min(rng.int(config.linesPerStore[0], config.linesPerStore[1]), skus.length);
-  const chosen = new Set<Sku>();
-  // Losowanie z wagami z powtórzeniami, aż zbierzemy tyle różnych SKU (szybko, bo ogon jest długi).
-  for (let guard = 0; chosen.size < count && guard < count * 20; guard++) {
-    chosen.add(weightedPick(rng, skus, (s) => s.avgDailyCartons));
+/**
+ * Linie zamówienia sklepu. Każdy towar ma średnie zamówienie sklepu na falę: udział towaru
+ * w obrocie całego katalogu razy budżet sklepu. Szybki towar (średnio co najmniej
+ * `fullPalletFrom` palety) sklep zamawia pełnymi paletami – rzadziej, ale całą; reszta idzie
+ * kartonami, a wolny ogon po `minLineCartons` kartonów, nie w każdej fali. Zaokrąglenia losowe,
+ * więc średnio każdy towar schodzi tak, jak w katalogu.
+ */
+function storeLines(rng: Rng, skus: Sku[], budget: number, weightSum: number, config: OutboundConfig): OrderLine[] {
+  const lines: OrderLine[] = [];
+  const roundRandom = (x: number) => Math.floor(x) + (rng.next() < x - Math.floor(x) ? 1 : 0);
+  for (const sku of skus) {
+    const mean = (budget * sku.avgDailyCartons) / weightSum;
+    const perPallet = cartonsPerPallet(sku);
+    let cartons: number;
+    if (mean >= config.fullPalletFrom * perPallet) cartons = roundRandom(mean / perPallet) * perPallet;
+    else if (mean >= config.minLineCartons) cartons = roundRandom(mean);
+    else cartons = rng.next() < mean / config.minLineCartons ? config.minLineCartons : 0;
+    if (cartons > 0) lines.push({ skuId: sku.id, cartons, picked: 0, short: 0, missing: 0 });
   }
-  const list = [...chosen].sort((a, b) => (a.id < b.id ? -1 : 1));
-  const weightSum = list.reduce((s, sku) => s + sku.avgDailyCartons, 0);
-  return list.map((sku) => ({
-    skuId: sku.id,
-    cartons: Math.min(cartonsPerPallet(sku), Math.max(1, Math.round((budget * sku.avgDailyCartons) / weightSum))),
-    picked: 0,
-    short: 0,
-    missing: 0,
-  }));
+  return lines;
 }

@@ -20,6 +20,7 @@ import { cartonsPerPallet, palletHeightFor, palletWeightFor } from './skus';
 import { dailyDemandScale } from './orders';
 import { makeSscc } from './sscc';
 import { FAST_ZONE, HAZARD_ZONE, searchOrder, STANDARD_ZONE } from '../wms/zones';
+import { PICK_SUBZONES } from '../wms/pickZones';
 
 export interface StockConfig {
   /** Docelowe zapełnienie miejsc w rezerwie (0–1), osobno dla chemii i reszty. */
@@ -83,11 +84,20 @@ export function generateInitialStock(
   };
 
   // --- 1. Slotting: lokacje kompletacyjne ---
+  // Najbliżej wysyłek (prawa strona hali) najpierw. W strefie szybkiej przy tej samej odległości
+  // aleje idą na zmianę po podstrefach (A1, A2, A3, A4, druga aleja A1…), a najpierw jedna strona
+  // alei, potem druga – najszybszy towar rozkłada się po wszystkich alejach i podstrefach, zamiast
+  // stłoczyć się w pierwszych (decyzja gracza 3.12.2026: A-01 miała kilka razy więcej pracy niż reszta).
+  const aisleRank = (zone: string, aisle: number): number => {
+    const subs = PICK_SUBZONES.filter((s) => s.zone === zone);
+    const k = subs.findIndex((s) => aisle >= s.from && aisle <= s.to);
+    return zone === FAST_ZONE && k >= 0 ? (aisle - subs[k].from) * subs.length + k : aisle;
+  };
+  const sideRank = (l: Location, zone: string) => (zone === FAST_ZONE ? l.column % 2 : 0);
   const pickSlots = (zone: string) =>
     Object.values(locations)
       .filter((l) => l.type === 'pick' && l.zone === zone)
-      // najbliżej wysyłek (prawa strona hali) najpierw; potem stała kolejność
-      .sort((a, b) => b.x - a.x || a.y - b.y);
+      .sort((a, b) => b.x - a.x || sideRank(b, zone) - sideRank(a, zone) || aisleRank(zone, a.aisle) - aisleRank(zone, b.aisle) || a.y - b.y);
   const free: Record<string, Location[]> = {
     [FAST_ZONE]: pickSlots(FAST_ZONE),
     [STANDARD_ZONE]: pickSlots(STANDARD_ZONE),

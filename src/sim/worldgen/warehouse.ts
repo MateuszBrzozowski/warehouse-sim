@@ -335,15 +335,14 @@ const HANDOVER_STUB_M = 2.2;
 
 /**
  * Stanowiska przekazania palet (P&D) na wejściu do każdej podstrefy kompletacji poza pierwszą.
- * Każde ma zatoczkę: krótki ślepy wjazd (jeden tor) z alei poprzecznej (między B i A) po stronie
- * swojej strefy – P&D strefy B na zachód, przy czołach regałów B, strefy A na wschód, przy
- * regałach A – przy czole regału między ostatnią aleją poprzedniej podstrefy a pierwszą nowej.
- * Granice są tak dobrane (A po alejach parzystych, B po nieparzystych), że wężyk poprzedniej
- * podstrefy kończy się wyjazdem na aleję poprzeczną, a następnej zaczyna wjazdem z niej. Wózek
- * skręca w zatoczkę z dowolnego pasa, odkłada albo podejmuje paletę i wycofuje się na aleję –
- * nie staje na jezdni i nie zawraca, a w zatoczce jest naraz jeden wózek. (Po drugiej stronie
- * hali do alei głównych dochodzą pasy bufora przyjęć i pól wysyłek – tam P&D zatykałoby
- * skrzyżowania.)
+ * Każde ma zatoczkę: krótki ślepy wjazd (jeden tor) z alei przy czole regału między ostatnią
+ * aleją poprzedniej podstrefy a pierwszą nowej – po tej stronie bloku, po której kończy się
+ * wężyk poprzedniej podstrefy (aleje nieparzyste jadą na wschód, parzyste na zachód), więc
+ * następna podstrefa zaczyna się wjazdem z tej samej alei. W B granice są po alejach
+ * nieparzystych (P&D przy alei poprzecznej), w A po 5 alej – na przemian przy alei głównej
+ * (od strony pól wysyłek) i poprzecznej. Wózek skręca w zatoczkę z dowolnego pasa, odkłada albo
+ * podejmuje paletę i wycofuje się na aleję – nie staje na jezdni i nie zawraca, a w zatoczce
+ * jest naraz jeden wózek.
  */
 function generateHandovers(
   c: WarehouseConfig,
@@ -353,13 +352,15 @@ function generateHandovers(
   lanes: DriveLane[],
 ): void {
   const pitch = aislePitch(c);
-  const crossX = block.zone === 'B' ? block.laneX2 : block.laneX1; // aleja poprzeczna
-  // Zatoczka po stronie swojej strefy: P&D strefy B na zachód od alei (przy regałach B), A – na wschód.
-  const dir = block.zone === 'B' ? -1 : 1;
-  const heading = dir > 0 ? 0 : Math.PI;
   for (const sub of PICK_SUBZONES) {
     if (sub.zone !== block.zone || sub.from <= 1 || sub.from > block.aisles) continue;
     const last = sub.from - 1; // ostatnia aleja poprzedniej podstrefy
+    // Nieparzysta aleja kończy się na wschodzie: zatoczka z alei po wschodniej stronie bloku
+    // w stronę regałów (na zachód); parzysta – z alei zachodniej na wschód.
+    const east = last % 2 === 1;
+    const crossX = east ? block.laneX2 : block.laneX1;
+    const dir = east ? -1 : 1;
+    const heading = dir > 0 ? 0 : Math.PI;
     const zone = handoverZone(block.zone);
     const top = block.y + (last - 1) * pitch;
     const faceY = top + 2 * c.rackDepth + c.aisleWidth + c.flue / 2; // środek podwójnego rzędu last|last+1

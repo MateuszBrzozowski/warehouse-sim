@@ -222,6 +222,9 @@ export interface InboundAppointment {
   checkedAt?: SimTime | null;
   /** Przyjechał przed otwarciem przyjęć i czekał poza terenem – zjeżdża po otwarciu (kiedy otwarto). */
   heldUntilOpen?: SimTime;
+  /** Seria dostaw (3.12.2026): dok z kolejności awizacji dnia i numer serii (16 awizacji = seria). */
+  plannedDockId?: Id;
+  series?: number;
 }
 
 /** Dokumenty w biurze (PZ albo WZ): ile sekund zostało z ilu; priority = „Następna”. */

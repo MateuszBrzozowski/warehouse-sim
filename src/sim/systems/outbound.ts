@@ -346,7 +346,8 @@ const FULL_PALLET_PRIORITY = 3;
 
 /**
  * Linie na pełną paletę producenta: zaalokowane co najmniej tyle, ile ma pełna paleta, i jest
- * w rezerwie pełna paleta tego towaru bez zadania (najkrótsza data). Jedna paleta na linię.
+ * w rezerwie pełna paleta tego towaru bez zadania (najkrótsza data). Tyle palet, ile pełnych
+ * palet mieści się w alokacji; czego w rezerwie zabraknie, idzie kompletacją.
  */
 function fullPallets(world: WorldState, order: Order): { skuId: Id; palletId: Id; cartons: number }[] {
   const out: { skuId: Id; palletId: Id; cartons: number }[] = [];
@@ -370,8 +371,12 @@ function fullPallets(world: WorldState, order: Order): { skuId: Id; palletId: Id
     const list = (candidates.get(l.skuId) ?? []).sort((a, b) =>
       bestBefore(a) < bestBefore(b) ? -1 : bestBefore(a) > bestBefore(b) ? 1 : a.id < b.id ? -1 : 1,
     );
-    const p = list.shift();
-    if (p) out.push({ skuId: l.skuId, palletId: p.id, cartons: cartonsPerPallet(world.skus[l.skuId]) });
+    const perPallet = cartonsPerPallet(world.skus[l.skuId]);
+    for (let n = Math.floor((l.allocated ?? 0) / perPallet); n > 0; n--) {
+      const p = list.shift();
+      if (!p) break;
+      out.push({ skuId: l.skuId, palletId: p.id, cartons: perPallet });
+    }
   }
   return out;
 }

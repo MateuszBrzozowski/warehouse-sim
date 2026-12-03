@@ -36,7 +36,18 @@ export { OUTBOUND_TRUCK_BEFORE_CUTOFF_S };
  * Stanowiska parkingu na placu trzymane dla punktualnych: TIR trasy, który przyjechał dużo
  * wcześniej (ponad EARLY_SECONDS przed awizacją), staje tylko na wolnym miejscu poza rezerwą.
  */
-export const OUTBOUND_PARKING_RESERVE = 4;
+export const OUTBOUND_PARKING_RESERVE = 2;
+
+/**
+ * Parking na placu dla automatu dzielony 50/50 (3.12.2026): połowa stanowisk dla dostaw,
+ * połowa dla TIR-ów tras. Gracz (portier „wszyscy na parking”, ręczne decyzje) bierze dowolne.
+ */
+export function parkingShare(world: WorldState): number {
+  return Math.floor(world.layout.yard.parking.length / 2);
+}
+
+/** Spóźniony TIR traci kolejkę na swoim doku tyle po początku okna (serie dostaw). */
+export const DOCK_TURN_LOST_S = 3600;
 
 /** Rejestracja na portierni: dokumenty, awizo, numer doku. */
 export const REGISTRATION_SECONDS = 120;
@@ -54,7 +65,7 @@ export const OCCUPANCY_SECONDS = 90 * 60;
 export const RETURN_SECONDS: [number, number] = [600, 900];
 /** Kto przyjechał ponad godzinę po początku okna, czeka na końcu kolejki. */
 export const VERY_LATE_SECONDS = 3600;
-/** Jak często automat podstawia pod inny wolny dok niż pierwszy. */
+/** Jak często automat podstawia pod inny wolny dok niż pierwszy (dawna zasada, przed seriami dostaw). */
 export const RANDOM_DOCK_SHARE = 0.25;
 
 /** Odstęp między TIR-ami w kolejce do portierni (zestaw ok. 16,5 m + odstęp). */
@@ -148,10 +159,13 @@ export function createYardSystem(): System {
       truck.stage = 'toParking';
       const p = world.layout.yard.parking[spot];
       truck.motion = { phases: [polylineDrive([pose(truck), { x: world.layout.yard.laneInX, y: p.y }, p], world.time, DRIVE_MPS, { turnSeconds: TURN_SECONDS })] };
+      const series = a.plannedDockId ? seriesWaitReason(world, a) : null;
       const why =
         world.dispatchMode === 'manual'
           ? 'czeka na parkingu na przydział doku.'
-          : freeDocks(world).length > 0
+          : series
+            ? series
+            : freeDocks(world).length > 0
             ? `czeka na parkingu – bufory przy wolnych dokach nie zmieszczą jeszcze ${truckPallets(a)} palet (reach trucki rozwożą poprzednie dostawy).`
             : 'czeka na parkingu – brak wolnego doku.';
       noticeOnce(ctx.changes, warned, a.id, `TIR ${a.id} (${a.carrier}) ${why}`);
@@ -160,6 +174,15 @@ export function createYardSystem(): System {
     for (const a of list) if (a.truck?.motion) updatePose(a.truck, world.time);
     moveOutboundTrucks(world, ctx.changes, warned);
   };
+}
+
+/** Dlaczego TIR serii czeka na parkingu (komunikat dla gracza). */
+function seriesWaitReason(world: WorldState, a: InboundAppointment): string {
+  const d = seriesDockOf(world, a);
+  if (!d) return 'czeka na parkingu – wszystkie doki przyjęć są zamknięte.';
+  const t = dockTurns(world).get(d);
+  if (t && t.id !== a.id) return `czeka na parkingu na dok ${d} – kolejka ma jeszcze ${t.id} (seria ${t.series ?? '?'}).`;
+  return `czeka na parkingu – dok ${d} jest jeszcze zajęty.`;
 }
 
 // --- TIR-y tras (wysyłka) ---
@@ -280,8 +303,9 @@ function admitRouteTruck(world: WorldState, r: Route, changes: ChangeTracker, wa
     return;
   }
   const early = routeTruckEarly(r, r.truckArrivedAt ?? world.time);
-  const freeSpots = freeParkingCount(world);
-  const spot = freeParkingSpot(world);
+  // Automat: TIR-y tras mają połowę parkingu (druga dla dostaw); wczesny zostawia w niej rezerwę dla punktualnych.
+  const freeSpots = Math.min(freeParkingCount(world), parkingShare(world) - routeParkingUsed(world));
+  const spot = freeSpots > 0 ? freeParkingSpot(world) : null;
   if (spot !== null && (truck.called || !early || freeSpots > OUTBOUND_PARKING_RESERVE)) {
     truck.parkingSpot = spot;
     truck.stage = 'toParking';
@@ -493,7 +517,78 @@ function freeSpaces(world: WorldState): number {
  * i stanowiska parkingu, wczesny jedzie na parking zewnętrzny.
  */
 function admissible(world: WorldState, a: InboundAppointment): boolean {
+  if (a.plannedDockId) {
+    // Serie dostaw: wjeżdża, gdy może od razu pod swój dok albo ma miejsce w połowie parkingu dla dostaw.
+    if (world.dispatchMode === 'auto' && dockFor(world, a, dockTurns(world))) return true;
+    return inboundParkingUsed(world) < parkingShare(world);
+  }
   return freeSpaces(world) - earlierExpected(world, a).length >= 1;
+}
+
+/** Stanowiska parkingu zajęte (albo już obiecane) przez dostawy: stoją, jadą tam, czekają po rejestracji, wezwane. */
+function inboundParkingUsed(world: WorldState): number {
+  let used = 0;
+  for (const x of Object.values(world.appointments)) {
+    const s = x.truck?.stage;
+    if (s === 'toParking' || s === 'parked' || s === 'waiting' || s === 'returning' || (x.truck?.called && (s === 'gateQueue' || s === 'arriving' || s === 'gate'))) used++;
+  }
+  return used;
+}
+
+/** Stanowiska parkingu zajęte przez TIR-y tras. */
+function routeParkingUsed(world: WorldState): number {
+  return Object.values(world.routes).filter((r) => r.truck?.stage === 'toParking' || r.truck?.stage === 'parked').length;
+}
+
+// --- serie dostaw (3.12.2026) ---
+
+/** Dok serii TIR-a; gdy zamknięty – najbliższy otwarty sąsiad (najpierw wyższy numer). */
+export function seriesDockOf(world: WorldState, a: InboundAppointment): Id | null {
+  if (!a.plannedDockId) return null;
+  const docks = world.layout.docks.filter((d) => d.kind === 'inbound').sort((x, y) => x.number - y.number);
+  const i = docks.findIndex((d) => d.id === a.plannedDockId);
+  if (i < 0) return null;
+  for (let step = 0; step < docks.length; step++) {
+    for (const j of step === 0 ? [i] : [i + step, i - step]) {
+      const d = docks[j];
+      if (d && !world.closedDocks.includes(d.id)) return d.id;
+    }
+  }
+  return null;
+}
+
+/** TIR stracił kolejkę: nie stanął jeszcze pod rampą, a od początku okna minęła godzina. */
+export function lostDockTurn(world: WorldState, a: InboundAppointment): boolean {
+  return a.dockId === null && world.time > a.slotStart + DOCK_TURN_LOST_S;
+}
+
+/**
+ * Kolejka na dokach: dla każdego doku awizacja, która ma teraz na nim kolejkę – najwcześniejsza
+ * (według okna) z tego doku, która jeszcze nie była pod rampą i nie straciła kolejki.
+ */
+export function dockTurns(world: WorldState): Map<Id, InboundAppointment> {
+  const turns = new Map<Id, InboundAppointment>();
+  const list = Object.values(world.appointments)
+    .filter((x) => x.plannedDockId && x.dockId === null && x.status !== 'closed' && !lostDockTurn(world, x))
+    .sort((x, y) => x.slotStart - y.slotStart || (x.id < y.id ? -1 : 1));
+  for (const x of list) {
+    const d = seriesDockOf(world, x);
+    if (d && !turns.has(d)) turns.set(d, x);
+  }
+  return turns;
+}
+
+/**
+ * Dok, pod który automat może teraz podstawić TIR-a: swój (gdy ma na nim kolejkę i dok jest
+ * wolny) albo – gdy stracił kolejkę – pierwszy wolny dok, na którego kolejkowego nie ma jeszcze na placu.
+ */
+function dockFor(world: WorldState, a: InboundAppointment, turns: Map<Id, InboundAppointment>): Id | null {
+  const free = freeDocks(world);
+  if (!lostDockTurn(world, a)) {
+    const d = seriesDockOf(world, a);
+    return d && turns.get(d)?.id === a.id && free.includes(d) ? d : null;
+  }
+  return free.find((d) => { const t = turns.get(d); return !t || notOnYard(t); }) ?? null;
 }
 
 /** Odesłanie z portierni: zawrócenie przy bramie i wyjazd pasem wyjazdowym na drogę. */
@@ -608,7 +703,15 @@ function queue(world: WorldState): InboundAppointment[] {
  * tylko wtedy, gdy w buforze przy nim zmieszczą się wszystkie jego palety.
  */
 function dispatch(world: WorldState, rng: Rng): void {
+  const turns = dockTurns(world);
   for (const a of queue(world)) {
+    if (a.plannedDockId) {
+      // Serie dostaw: pod swój dok po poprzedniku z tego doku, bez czekania na pusty bufor
+      // (rozładunek i tak ruszy dopiero po rozlokowaniu poprzedniej dostawy – inbound.ts).
+      const d = dockFor(world, a, turns);
+      if (d) sendToDock(world, a, d);
+      continue;
+    }
     const free = readyDocks(world, truckPallets(a));
     if (free.length === 0) continue;
     // Doki potrzebne są też wcześniejszym, którzy już czekają na placu (przyjechali po nim).

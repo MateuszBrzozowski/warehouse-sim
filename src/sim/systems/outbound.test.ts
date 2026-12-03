@@ -214,16 +214,19 @@ describe('kompletacja w fali', () => {
 
   it('puszczona trasa z dokiem dostaje zadania kompletacji na wszystkie kartony, z miejscami na polu', () => {
     const { world, engine } = setupOutbound();
-    const lines = [0, 1, 2].map((n) => ({ skuId: pickableSku(world, n), cartons: 30 + n }));
+    // Ilości mniejsze niż stan półki (napoczęta paleta) – bez dobrań.
+    const lines = [0, 1, 2].map((n) => ({ skuId: pickableSku(world, n), cartons: 10 + n }));
     const { route, order } = addRoute(world, world.time + 4 * 3600, lines, world.time);
     engine.step();
     const tasks = Object.values(world.tasks).filter((t) => t.orderId === order.id);
     expect(tasks.length).toBeGreaterThan(0);
     expect(tasks.every((t) => t.type === 'pick' && t.requires.equipment === 'orderPicker')).toBe(true);
-    const planned = tasks.flatMap((t) => t.picks!).reduce((s, p) => s + p.cartons, 0);
-    expect(planned).toBe(30 + 31 + 32);
+    // Paleta przechodzi przez podstrefy: dalsze części czekają w `legs`.
+    const planned = tasks.flatMap((t) => [...t.picks!, ...(t.legs ?? []).flatMap((l) => l.picks)]).reduce((s, p) => s + p.cartons, 0);
+    expect(planned).toBe(10 + 11 + 12);
     const field = new Set(fieldSpots(world, route.dockId!).map((l) => l.id));
-    expect(tasks.every((t) => field.has(t.toLocationId!) && world.locations[t.toLocationId!].reservedByTaskId === t.id)).toBe(true);
+    const spotOf = (t: (typeof tasks)[number]) => t.fieldSpotId ?? t.toLocationId!;
+    expect(tasks.every((t) => field.has(spotOf(t)) && world.locations[spotOf(t)].reservedByTaskId === t.id)).toBe(true);
     expect(order.status).toBe('picking');
     engine.step();
     expect(Object.values(world.tasks).filter((t) => t.orderId === order.id)).toHaveLength(tasks.length);

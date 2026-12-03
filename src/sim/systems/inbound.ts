@@ -174,13 +174,25 @@ function assignPalletTrucks(world: WorldState): void {
     .sort((a, b) => (a.id < b.id ? -1 : 1));
   if (free.length === 0) return;
   const waiting = Object.values(world.appointments)
-    .filter((a) => !a.unloadHeld && hasPalletsOnTrailer(world, a) && palletTrucksOf(world, a.id).length === 0)
+    .filter((a) => !a.unloadHeld && hasPalletsOnTrailer(world, a) && palletTrucksOf(world, a.id).length === 0 && !previousInBuffer(world, a))
     .sort((a, b) => (a.dockedAt ?? 0) - (b.dockedAt ?? 0) || (a.id < b.id ? -1 : 1));
   for (const a of waiting) {
     const eq = free.shift();
     if (!eq) return;
     attachPalletTruck(a, eq);
   }
+}
+
+/**
+ * W buforze doku stoi jeszcze paleta innej (poprzedniej) dostawy. Automat nie zaczyna wtedy
+ * rozładunku (serie dostaw, 3.12.2026): TIR czeka pod rampą, aż reach trucki skończą poprzedni PZ.
+ * Gracz może kazać rozładowywać wcześniej („Rozładuj teraz”).
+ */
+export function previousInBuffer(world: WorldState, a: InboundAppointment): boolean {
+  const trailer = a.dockId ? world.locations[a.dockId] : undefined;
+  if (!trailer) return false;
+  const own = new Set(a.palletIds);
+  return bufferSpots(world, trailer.aisle).some((l) => l.palletIds.some((id) => !own.has(id)));
 }
 
 function attachPalletTruck(a: InboundAppointment, eq: Equipment): void {

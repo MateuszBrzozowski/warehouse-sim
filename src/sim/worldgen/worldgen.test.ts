@@ -88,12 +88,14 @@ describe('generateWarehouse – hala startowa', () => {
     expect(spots).toHaveLength(5 * 4);
     for (const l of spots) expect(l.access).toBeDefined();
     expect(allBays.filter(isHandover)).toHaveLength(5);
-    // Każde z zatoczką: ślepy pas z alei poprzecznej po stronie swojej strefy (B na zachód, A na wschód),
-    // wózek staje na jego końcu przodem do palet.
+    // Każde z zatoczką: ślepy pas z alei po tej stronie, po której kończy się wężyk poprzedniej
+    // podstrefy (B: przy alei poprzecznej; A po 5 alej: A2 i A4 przy alei głównej od pól, A3 przy
+    // poprzecznej), wózek staje na jego końcu przodem do palet, w stronę regałów.
     const cross = DEFAULT_WAREHOUSE.mainLanes.find((m) => m.id === 'main-cross')!.x1;
     for (const l of spots) {
       if (l.zone === 'PB') expect(l.access!.heading === Math.PI && l.access!.x < cross, l.id).toBe(true);
-      else expect(l.access!.heading === 0 && l.access!.x > cross, l.id).toBe(true);
+      else if (l.aisle === 11) expect(l.access!.heading === 0 && l.access!.x > cross, l.id).toBe(true);
+      else expect(l.access!.heading === Math.PI && l.access!.x > 147, l.id).toBe(true);
     }
     expect(layout.lanes.filter((l) => l.id.startsWith('handover-') && l.singleTrack)).toHaveLength(5);
   });

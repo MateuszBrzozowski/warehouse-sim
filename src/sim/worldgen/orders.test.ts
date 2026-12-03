@@ -82,4 +82,26 @@ describe('zamówienia fali z kontraktu', () => {
     expect(a.routes[0].id).toBe('TR-0001');
     expect(a.world.nextRouteNo).toBe(a.routes.length + 1);
   });
+
+  it('towar schodzi jak w katalogu: szybki nie za często, ogon nie znika; szybki także pełnymi paletami', () => {
+    const { world, orders } = plan(5);
+    const got = new Map<string, number>();
+    let total = 0;
+    let fullLines = 0;
+    for (const o of orders)
+      for (const l of o.lines) {
+        got.set(l.skuId, (got.get(l.skuId) ?? 0) + l.cartons);
+        total += l.cartons;
+        if (l.cartons >= cartonsPerPallet(world.skus[l.skuId])) fullLines++;
+      }
+    const skus = Object.values(world.skus);
+    const catalog = skus.reduce((s, k) => s + k.avgDailyCartons, 0);
+    const ranked = [...skus].sort((a, b) => b.avgDailyCartons / cartonsPerPallet(b) - a.avgDailyCartons / cartonsPerPallet(a));
+    const ratio = (group: typeof skus) =>
+      group.reduce((s, k) => s + (got.get(k.id) ?? 0), 0) / group.reduce((s, k) => s + (k.avgDailyCartons / catalog) * total, 0);
+    // Dawniej budżet sklepu dzielony tylko między wylosowane SKU: czołówka ×2–5, ogon ×0,15.
+    expect(ratio(ranked.slice(0, 50))).toBeLessThan(1.4);
+    expect(ratio(ranked.slice(1000))).toBeGreaterThan(0.7);
+    expect(fullLines).toBeGreaterThan(0);
+  });
 });

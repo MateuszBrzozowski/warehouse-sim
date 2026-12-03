@@ -10,7 +10,7 @@ import { formatClock } from '../sim/time';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { DocksPanel } from './DocksPanel';
-import { freeDockIds } from './dockUtils';
+import { dockTurnOf, freeDockIds, seriesHint } from './dockUtils';
 
 const WIDTH = 400;
 const hhmm = (t: number) => formatClock(t).slice(0, 5);
@@ -56,7 +56,7 @@ export function DockPopup() {
       .map((a: InboundAppointment) => ({
         id: a.id,
         truck: a.truck!,
-        label: `Dostawa ${a.id} · ${a.expected.reduce((n, e) => n + e.pallets, 0)} palet · okno ${hhmm(a.slotStart)}`,
+        label: `Dostawa ${a.id} · ${a.expected.reduce((n, e) => n + e.pallets, 0)} palet · okno ${hhmm(a.slotStart)}${seriesLabel(a)}`,
         send: () => (a.truck!.stage === 'gate' ? gateSend(a.id, { kind: 'dock', dockId: dock.id }) : assignDock(a.id, dock.id)),
       }));
   } else if (!closed && !inbound) {
@@ -74,6 +74,11 @@ export function DockPopup() {
       }));
   }
 
+  function seriesLabel(a: InboundAppointment): string {
+    const hint = seriesHint(world!, snapshot!, appointments, a);
+    return hint ? ` · ${hint.text}` : '';
+  }
+
   // Bufor przyjęć przed dokiem: palety po kolei od strony alei głównej (stąd reach truck bierze najpierw).
   const bufferPallets = inbound
     ? Object.values(world.locations)
@@ -81,6 +86,16 @@ export function DockPopup() {
         .sort((a, b) => b.x - a.x || (a.id < b.id ? -1 : 1))
         .flatMap((l) => l.palletIds.map((id) => world.pallets[id]).filter(Boolean))
     : [];
+
+  // Nagłówek doku PZ (3.12.2026): wolne miejsca w buforze, palety TIR-a pod rampą i kto ma kolejkę –
+  // gracz od razu widzi, czy już puścić paleciak i kogo podstawić.
+  const bufferTotal = inbound ? Object.values(world.locations).filter((l) => l.type === 'buffer' && l.aisle === dock.number).length : 0;
+  const bufferFree = inbound
+    ? Object.values(world.locations).filter((l) => l.type === 'buffer' && l.aisle === dock.number && l.palletIds.length === 0 && !l.reservedByTaskId).length
+    : 0;
+  const atRamp = inbound ? appointments.find((a) => a.dockId === dock.id && (a.truck?.stage === 'toDock' || a.truck?.stage === 'docked')) : undefined;
+  const onTrailer = atRamp ? (a: InboundAppointment) => (a.status === 'atDock' ? a.expected.reduce((n, e) => n + e.pallets, 0) : (world.locations[dock.id]?.palletIds.length ?? 0)) : null;
+  const turn = inbound ? dockTurnOf(world, snapshot, appointments, dock.id) : null;
 
   // Okienko przy doku, ale w granicach planu.
   const host = document.querySelector('.hall-view')?.getBoundingClientRect();
@@ -96,6 +111,13 @@ export function DockPopup() {
             {inbound ? 'przyjęcia (PZ)' : 'wysyłki (WZ)'}
             {closed && <span className="dock-popup-closed">zamknięty</span>}
           </div>
+          {inbound && (
+            <div className="dock-popup-sub">
+              bufor: wolne {bufferFree} z {bufferTotal}
+              {atRamp && onTrailer ? ` · TIR ${atRamp.id}: ${onTrailer(atRamp)} pal. na naczepie` : ' · pod rampą nikt'}
+              {turn ? ` · kolejka: ${turn.id}` : ''}
+            </div>
+          )}
         </div>
         <button type="button" className="dock-popup-close" onClick={close} title="Zamknij (Esc)">
           ×

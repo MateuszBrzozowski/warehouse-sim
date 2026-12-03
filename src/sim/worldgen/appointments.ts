@@ -5,6 +5,7 @@
 import type { Id, InboundAppointment, SimTime, Sku, WorldState } from '../model/types';
 import type { Rng } from '../rng';
 import { dateAt } from '../time';
+import { cartonsPerPallet } from './skus';
 
 export interface InboundConfig {
   /** Ile TIR-ów na dobę. Ok. 1/4 pełnej hali (60–80) – popyt sklepów (worldgen/orders.ts) jest do tego dopasowany. */
@@ -130,7 +131,8 @@ export function generateDayAppointments(
     byCategory.get(sku.category)!.push(sku);
   }
   const categories = [...byCategory.keys()].sort();
-  const categoryWeight = (c: string) => byCategory.get(c)!.reduce((s, sku) => s + sku.avgDailyCartons, 0);
+  const palletRate = (sku: Sku) => Math.max(sku.avgDailyCartons / cartonsPerPallet(sku), 0.0001);
+  const categoryWeight = (c: string) => byCategory.get(c)!.reduce((s, sku) => s + palletRate(sku), 0);
 
   // Dostawcy zapisują się w wolne okna; gdy okien jest mniej niż dostaw, reszta nie przyjedzie.
   const free = windowSlots(dayStart, windows);
@@ -147,34 +149,33 @@ export function generateDayAppointments(
           : rng.int(-config.earlyMinutes, config.lateMinutes);
     const carrier = CARRIERS[rng.int(0, CARRIERS.length - 1)];
 
-    // Jeden producent = jedna kategoria, kilka indeksów; palety proporcjonalnie do rotacji.
+    // Jeden producent = jedna kategoria, kilka indeksów losowanych według rotacji w paletach
+    // (a nie w kartonach – inaczej towar z drobnym kartonem przychodził kilka razy częściej, niż
+    // schodzi). Palety dzielimy między wybrane indeksy z wagą rotacja / szansa wylosowania: szybki
+    // towar trafia na prawie każdy TIR swojej kategorii, więc bez tej poprawki przychodziłby za
+    // często, a wolny – za rzadko.
     const pool = [...byCategory.get(weightedPick(rng, categories, categoryWeight))!];
+    const poolRate = pool.reduce((sum, sku) => sum + palletRate(sku), 0);
     const count = Math.min(rng.int(1, config.skusMax), pool.length);
     const chosen: Sku[] = [];
     for (let k = 0; k < count; k++) {
-      const sku = weightedPick(rng, pool, (s) => Math.max(s.avgDailyCartons, 0.01));
+      const sku = weightedPick(rng, pool, palletRate);
       chosen.push(sku);
       pool.splice(pool.indexOf(sku), 1);
     }
+    chosen.sort((x, y) => (x.id < y.id ? -1 : 1));
+    const share = (sku: Sku) => palletRate(sku) / (1 - Math.pow(1 - palletRate(sku) / poolRate, count));
     const total = rng.int(config.palletsMin, config.palletsMax);
-    const weightSum = chosen.reduce((s, sku) => s + Math.max(sku.avgDailyCartons, 0.01), 0);
-    const pallets = chosen.map((sku) => Math.max(1, Math.floor((total * Math.max(sku.avgDailyCartons, 0.01)) / weightSum)));
-    // Dopełnienie do sumy: reszta trafia do najszybszego indeksu, nadmiar zdejmujemy od największych.
-    let diff = total - pallets.reduce((s, n) => s + n, 0);
-    for (let k = 0; diff !== 0; k = (k + 1) % pallets.length) {
-      if (diff > 0) {
-        pallets[k]++;
-        diff--;
-      } else if (pallets[k] > 1) {
-        pallets[k]--;
-        diff++;
-      }
+    const pallets = new Map<Sku, number>();
+    for (let k = 0; k < total; k++) {
+      const sku = weightedPick(rng, chosen, share);
+      pallets.set(sku, (pallets.get(sku) ?? 0) + 1);
     }
     drafts.push({
       slotStart,
       eta: slotStart + delayMin * 60,
       carrier,
-      expected: chosen.map((sku, k) => ({ skuId: sku.id, pallets: pallets[k] })),
+      expected: chosen.filter((sku) => pallets.has(sku)).map((sku) => ({ skuId: sku.id, pallets: pallets.get(sku)! })),
     });
   }
 
@@ -193,11 +194,19 @@ export function generateDayAppointments(
       });
   }
 
+  // Serie dostaw (3.12.2026): awizacje dnia po kolei dostają doki po kolei – nr 1 → PZ-01 …
+  // nr 16 → PZ-16, nr 17 znowu PZ-01 (druga seria). Liczone przed odcięciem okien przed
+  // `fromTime`, żeby start gry w środku dnia nie przesuwał przydziałów.
+  const inboundDocks = world.layout.docks.filter((d) => d.kind === 'inbound').sort((a, b) => a.number - b.number);
   return drafts
-    .filter((d) => d.slotStart >= fromTime)
     .sort((a, b) => a.slotStart - b.slotStart || a.eta - b.eta)
-    .map((d) => ({
+    .map((d, k) => ({ d, k }))
+    .filter(({ d }) => d.slotStart >= fromTime)
+    .map(({ d, k }) => ({
       id: `AW-${String(world.nextAppointmentNo++).padStart(4, '0')}`,
+      ...(inboundDocks.length > 0
+        ? { plannedDockId: inboundDocks[k % inboundDocks.length].id, series: Math.floor(k / inboundDocks.length) + 1 }
+        : {}),
       carrier: d.carrier,
       slotStart: d.slotStart,
       eta: d.eta,

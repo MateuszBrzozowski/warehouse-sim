@@ -223,6 +223,7 @@ export function InboundTab() {
                 </span>
                 <span className="row muted">
                   okno {hhmm(a.slotStart)}
+                  {a.plannedDockId && !a.dockId && <span title="Dok z serii dostaw – podpowiedź, gdzie postawić TIR-a"> · dok {a.plannedDockId}{a.series ? ` (seria ${a.series})` : ''}</span>}
                   {a.arrivedAt !== null && (
                     <span className={late ? 'late' : undefined}>
                       {' '}
