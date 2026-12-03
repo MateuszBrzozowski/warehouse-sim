@@ -172,8 +172,8 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
   // Każdy wózek ma własne stanowisko na końcu ślepego odgałęzienia – poza trasami przejazdu.
   homes: {
     reachTruck: REACH_TRUCK_STALLS.map((x) => ({ x, y: REACH_TRUCK_STALL_Y, heading: Math.PI / 2 })),
-    // PT-01, PT-02 – rozładunek (przy dokach PZ), PT-03, PT-04 – załadunek (przy dokach WZ);
-    // przy większej flocie PT-05 rozładunek, PT-06 załadunek.
+    // Stanowiska: dwa przy PZ, dwa przy WZ, przy większej flocie po jednym więcej. Numery nadaje
+    // worldgen/world.ts: najpierw PZ (rozładunek), potem WZ (załadunek) – przy 6 PT: 01–03 i 04–06.
     palletTruck: [
       { x: 7, y: 96.5, heading: Math.PI },
       { x: 7, y: 99, heading: Math.PI },

@@ -59,11 +59,14 @@ export function createInitialWorld(seed: number, config: WorldGenConfig = DEFAUL
     truck.heading = p.heading ?? truck.heading;
     world.equipment[truck.id] = truck;
   });
-  (layout.homes.palletTruck ?? []).slice(0, fleet.palletTruck).forEach((p, i) => {
+  // Numeracja: najpierw paleciaki dostaw (PZ, lewa strona), potem załadunku (WZ) – PT-01…03 i PT-04…06.
+  const ptHomes = (layout.homes.palletTruck ?? []).slice(0, fleet.palletTruck);
+  const isPz = (p: { x: number }) => p.x < layout.width / 2;
+  [...ptHomes.filter(isPz), ...ptHomes.filter((p) => !isPz(p))].forEach((p, i) => {
     const truck = createPalletTruck(`PT-${String(i + 1).padStart(2, '0')}`, p.x, p.y);
     truck.heading = p.heading ?? truck.heading;
     // Połowa paleciaków rozładowuje dostawy, połowa ładuje trasy (stoją przy swoich dokach).
-    truck.roles = p.x < layout.width / 2 ? ['unload'] : ['load'];
+    truck.roles = isPz(p) ? ['unload'] : ['load'];
     world.equipment[truck.id] = truck;
   });
   (layout.homes.orderPicker ?? []).slice(0, fleet.orderPicker).forEach((p, i) => {
