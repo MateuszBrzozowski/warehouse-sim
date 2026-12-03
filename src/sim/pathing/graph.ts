@@ -115,7 +115,9 @@ function mergeLines(lanes: DriveLane[]): Omit<Line, 'ea' | 'eb' | 'deadA' | 'dea
   for (const l of lines) {
     const last = out[out.length - 1];
     const sameKind = last && last.lanes[0].kind === l.lanes[0].kind;
-    if (last && sameKind && last.horiz === l.horiz && Math.abs(last.c - l.c) < EPS && Math.abs(last.b - l.a) < EPS && last.oneWay === l.oneWay && last.single === l.single) {
+    // Pasów jednotorowych nie sklejamy (3.12): pas bufora WB-n i pas bramy WZ-n leżą na jednej
+    // osi po obu stronach alei przeładunkowej – sklejone dawały jeden tor przez skrzyżowanie.
+    if (last && sameKind && !l.single && last.horiz === l.horiz && Math.abs(last.c - l.c) < EPS && Math.abs(last.b - l.a) < EPS && last.oneWay === l.oneWay && last.single === l.single) {
       last.b = l.b;
       last.lanes.push(...l.lanes);
     } else out.push({ ...l, lanes: [...l.lanes] });

@@ -52,6 +52,12 @@ export interface InboundBufferConfig extends DockLaneConfig {
   trailerCapacity: number; // naczepa 13,6 m mieści 33 palety EUR
 }
 
+/** Bufor wysyłkowy: pasy jak pola przed bramami, ale przelotowe (laneX2 ↔ throughX) i bez bramy. */
+export interface OutboundBufferConfig extends DockLaneConfig {
+  throughX: number; // drugi koniec pasa: aleja przeładunkowa
+  count: number; // ile pól (pasy na wysokości kolejnych bram WZ)
+}
+
 /** Plac przed halą: parametry, z których generator liczy stanowiska i podjazdy pod doki. */
 export interface YardConfig {
   bounds: Rect;
@@ -89,6 +95,7 @@ export interface WarehouseConfig {
   homes: Partial<Record<EquipmentType, { x: number; y: number; heading?: number }[]>>;
   inboundBuffer: InboundBufferConfig;
   outboundStaging: DockLaneConfig;
+  outboundBuffer: OutboundBufferConfig;
   yard: YardConfig;
   blocks: RackBlockConfig[];
   docks: DockRowConfig[];
@@ -117,9 +124,15 @@ const ORDER_PICKER_STALL_Y = 123;
 const REACH_TRUCK_STALLS = Array.from({ length: 13 }, (_, i) => 28 + i * 4);
 const REACH_TRUCK_STALL_Y = 135;
 
-// Układ startowy (178 × 140 m):
+/** Aleja przeładunkowa (oś x): między buforem wysyłkowym (WB) a polami przed bramami (WZ). */
+const TRANSFER_X = 176.1;
+/** Koniec stanowisk paleciaków wysyłek (przy polach przed bramami). */
+const PT_WZ_X = 195;
+
+// Układ startowy (199,4 × 140 m; od 3.12 bufor wysyłkowy W1 – hala szersza o 21,4 m):
 //   x:   0–3 doki PZ | 4–21 bufor przyjęć (pasy przed dokami), nad nim kwarantanna, pod nim postój PT
-//        | 31–104 strefa B | aleja poprzeczna | 114–147 strefa A | 157–174 pola odkładcze | 175–178 doki WZ
+//        | 31–104 strefa B | aleja poprzeczna | 114–147 strefa A | 157–174 bufor wysyłkowy (WB)
+//        | aleja przeładunkowa (x 176,1) | 179–195 pola przed bramami (WZ) | 196–199 doki WZ
 //   y:   7–115 bloki regałów | 121–137 dolny pas, ściana na y = 140:
 //        biuro (lewy dolny róg) | parking KP i RT | strefa C (91–147, prawa krawędź jak u A) | zwroty (prawy dolny róg)
 //   pasy główne: y = 4 (górny), y = 117,5 (dolny), x = 25,8 (lewy), x = 108,6 (poprzeczny),
@@ -127,7 +140,7 @@ const REACH_TRUCK_STALL_Y = 135;
 //   Między czołem regałów a osią alei głównej jest 5 m (lewa strona B, oba boki alei poprzecznej,
 //   prawa strona A): miejsce na stanowiska przekazania palet (P&D) i swobodny przejazd.
 export const DEFAULT_WAREHOUSE: WarehouseConfig = {
-  width: 178,
+  width: 199.4,
   depth: 140,
   bayWidth: 2.8,
   rackDepth: 1.1,
@@ -143,10 +156,12 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     { zone: 'C', x: 91.2, y: 121, aisles: 3, baysPerSide: 20, laneX1: 86.2, laneX2: 152.2 },
   ],
   // Pasy główne: górny i dolny wzdłuż bloków, lewy przy buforze (aż do parkingu),
-  // aleja poprzeczna między B i A, prawy przy polach odkładczych (aż do ostatniej alei C), lewy dojazd do C.
+  // aleja poprzeczna między B i A, prawy przy buforze wysyłkowym (aż do ostatniej alei C), lewy dojazd do C,
+  // aleja przeładunkowa między buforem a polami przed bramami (górny i dolny pas sięgają do niej).
   mainLanes: [
-    { id: 'main-top', x1: 25.8, y1: 4, x2: 152.2, y2: 4 },
-    { id: 'main-bottom', x1: 25.8, y1: 117.5, x2: 152.2, y2: 117.5 },
+    { id: 'main-top', x1: 25.8, y1: 4, x2: TRANSFER_X, y2: 4 },
+    { id: 'main-bottom', x1: 25.8, y1: 117.5, x2: TRANSFER_X, y2: 117.5 },
+    { id: 'main-transfer', x1: TRANSFER_X, y1: 4, x2: TRANSFER_X, y2: 117.5 },
     { id: 'main-left', x1: 25.8, y1: 4, x2: 25.8, y2: PARKING_ROW_Y },
     { id: 'main-cross', x1: 108.6, y1: 4, x2: 108.6, y2: 117.5 },
     { id: 'main-right', x1: 152.2, y1: 4, x2: 152.2, y2: 137 },
@@ -161,11 +176,11 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     { id: 'pt-stall-1', x1: 25.8, y1: 96.5, x2: 7, y2: 96.5 },
     { id: 'pt-stall-2', x1: 25.8, y1: 99, x2: 7, y2: 99 },
     { id: 'pt-stall-5', x1: 25.8, y1: 101.5, x2: 7, y2: 101.5 },
-    // Postój paleciaków wysyłek pod polami (lustro postoju przy przyjęciach): w prawo od prawej alei głównej.
-    // Ostatnie 1,9 m nad dolną aleją główną (bliżej skleiłoby się z jej skrzyżowaniem).
-    { id: 'pt-stall-3', x1: 152.2, y1: 110.8, x2: 171, y2: 110.8 },
-    { id: 'pt-stall-4', x1: 152.2, y1: 113.2, x2: 171, y2: 113.2 },
-    { id: 'pt-stall-6', x1: 152.2, y1: 115.6, x2: 171, y2: 115.6 },
+    // Postój paleciaków wysyłek pod polami przed bramami (lustro postoju przy przyjęciach): w prawo od alei
+    // przeładunkowej. Ostatnie 1,9 m nad dolną aleją główną (bliżej skleiłoby się z jej skrzyżowaniem).
+    { id: 'pt-stall-3', x1: TRANSFER_X, y1: 110.8, x2: PT_WZ_X, y2: 110.8 },
+    { id: 'pt-stall-4', x1: TRANSFER_X, y1: 113.2, x2: PT_WZ_X, y2: 113.2 },
+    { id: 'pt-stall-6', x1: TRANSFER_X, y1: 115.6, x2: PT_WZ_X, y2: 115.6 },
   ],
   parking: { x: REACH_TRUCK_STALLS[0], y: REACH_TRUCK_STALL_Y },
   dockParking: { x: 7, y: 96.5 },
@@ -177,10 +192,10 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     palletTruck: [
       { x: 7, y: 96.5, heading: Math.PI },
       { x: 7, y: 99, heading: Math.PI },
-      { x: 171, y: 110.8, heading: 0 },
-      { x: 171, y: 113.2, heading: 0 },
+      { x: PT_WZ_X, y: 110.8, heading: 0 },
+      { x: PT_WZ_X, y: 113.2, heading: 0 },
       { x: 7, y: 101.5, heading: Math.PI },
-      { x: 171, y: 115.6, heading: 0 },
+      { x: PT_WZ_X, y: 115.6, heading: 0 },
     ],
     orderPicker: ORDER_PICKER_STALLS.map((x) => ({ x, y: ORDER_PICKER_STALL_Y, heading: -Math.PI / 2 })),
   },
@@ -215,11 +230,25 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     maxWeightKg: 1500,
     trailerCapacity: 33,
   },
-  // Pole odkładcze przy każdym doku WZ – lustro bufora przyjęć: pas od alei głównej (x 152,2)
+  // Pole odkładcze przed każdą bramą WZ – lustro bufora przyjęć: pas od alei przeładunkowej (x 176,1)
   // do rampy, 6 gniazd po 3 palety na stronę (36 miejsc: jedna naczepa i mały zapas), jeden tor.
   outboundStaging: {
+    x: 194.9,
+    laneX2: TRANSFER_X,
+    baysPerSide: 6,
+    bayWidth: 2.7,
+    spotDepth: 1.2,
+    maxHeightCm: 300,
+    maxWeightKg: 1500,
+  },
+  // Bufor wysyłkowy (W1, 3.12): 24 pola po 36 miejsc na wysokości pól przed bramami, między prawą
+  // aleją główną (x 152,2) a aleją przeładunkową – pas przelotowy, jeden tor: kompletator wjeżdża
+  // od strefy A, paleciak od alei przeładunkowej. Pole nie ma własnej bramy.
+  outboundBuffer: {
     x: 173.5,
     laneX2: 152.2,
+    throughX: TRANSFER_X,
+    count: 24,
     baysPerSide: 6,
     bayWidth: 2.7,
     spotDepth: 1.2,
@@ -236,15 +265,16 @@ export const DEFAULT_WAREHOUSE: WarehouseConfig = {
     // Bufor na wysokości doków PZ (y 29–93): każdy dok ma w nim swój pas buforowy.
     { id: 'inbound-buffer', kind: 'inboundBuffer', label: 'Bufor przyjęć', x: 4, y: 27, w: 17.2, h: 68 },
     { id: 'pallet-truck-parking', kind: 'charging', label: 'Postój PT', x: 4, y: 95.4, w: 8, h: 7.2 },
-    { id: 'pallet-truck-parking-wz', kind: 'charging', label: 'Postój PT', x: 166, y: 110.2, w: 8, h: 6.4 },
+    { id: 'pallet-truck-parking-wz', kind: 'charging', label: 'Postój PT', x: 190, y: 110.2, w: 8, h: 6.4 },
     // Kwarantanna w lewym górnym rogu, nad buforem przyjęć, dosunięta do górnej i lewej ściany.
     { id: 'quarantine', kind: 'quarantine', label: 'Kwarantanna', x: 0, y: 0, w: 22, h: 26 },
-    { id: 'staging', kind: 'staging', label: 'Pola wysyłek', x: 156.8, y: 11, w: 17.2, h: 99 },
+    { id: 'outbound-buffer', kind: 'staging', label: 'Bufor wysyłek', x: 156.8, y: 11, w: 17.2, h: 99, labelAt: 0.4 },
+    { id: 'staging', kind: 'staging', label: 'Pola wysyłek', x: 178.2, y: 11, w: 17.2, h: 99, labelAt: 0.6 },
     // Parking przy biurze: KP nad pasem parkingu, RT (z ładowaniem) pod nim.
     { id: 'order-picker-parking', kind: 'charging', label: 'Postój KP', x: 27, y: 121.5, w: 52, h: 5 },
     { id: 'charging', kind: 'charging', label: 'Postój RT', x: 26.8, y: 132, w: 50.4, h: 6.5 },
-    // Zwroty i palety puste: cały prawy dolny róg, pod polami odkładczymi, na prawo od strefy C.
-    { id: 'returns', kind: 'returns', label: 'Zwroty i palety puste', x: 155, y: 119, w: 23, h: 21 },
+    // Zwroty i palety puste: cały prawy dolny róg, pod buforem i polami wysyłek, na prawo od strefy C.
+    { id: 'returns', kind: 'returns', label: 'Zwroty i palety puste', x: 155, y: 119, w: 44.4, h: 21 },
     // Biuro i socjal w lewym dolnym rogu, dosunięte do lewej i dolnej ściany (wejście z zewnątrz).
     { id: 'office', kind: 'office', label: 'Biuro i socjal', x: 0, y: 103, w: 23, h: 37 },
   ],

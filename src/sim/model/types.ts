@@ -114,7 +114,16 @@ export interface Route {
   id: Id; // "TR-0003"
   name: string; // "Łódź Północ"
   waveId: Id;
-  dockId: Id | null; // dok WZ (i pole odkładcze przed nim), przydzielany przy puszczeniu fali
+  /**
+   * Brama WZ dla TIR-a trasy – przydzielana dopiero, gdy TIR jedzie pod rampę (od 3.12 osobno od pola).
+   * Naczepa pod bramą to lokacja o tym id.
+   */
+  dockId: Id | null;
+  /**
+   * Pole odkładcze trasy: przed bramą ("WZ-03", pole przed bramą WZ-03) albo w buforze wysyłkowym
+   * ("WB-07"). Daje je WMS przy puszczeniu trasy – bez pola nie ma kompletacji.
+   */
+  fieldId?: Id | null;
   cutoff: SimTime;
   stopOrder: Id[]; // kolejność sklepów na trasie (ładujemy odwrotnie)
   orderIds: Id[];
@@ -587,6 +596,8 @@ export interface Area extends Rect {
   id: Id;
   kind: AreaKind;
   label: string;
+  /** Wysokość napisu w strefie (ułamek od góry, domyślnie środek) – sąsiednie wąskie strefy na przemian. */
+  labelAt?: number;
 }
 
 export interface Dock extends Rect {

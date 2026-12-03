@@ -53,11 +53,44 @@ class MinHeap {
 export const AISLE_ROUTE_PENALTY = 2.5;
 
 /**
+ * Pasy jednotorowe (pole odkładcze, bufor WB, pas przy doku PZ; bez zatoczek P&D): krawędź → pas (id toru o mniejszym
+ * numerze z pary bliźniaków) i węzły leżące wewnątrz pasu (poza wylotami na inne drogi).
+ */
+interface SingleLanes {
+  edgeLane: Map<string, number>;
+  /** Węzeł wewnątrz pasu jednotorowego → pas. */
+  inside: Map<number, number>;
+}
+const singleLanesCache = new WeakMap<Graph, SingleLanes>();
+
+function singleLanes(graph: Graph): SingleLanes {
+  let s = singleLanesCache.get(graph);
+  if (s) return s;
+  s = { edgeLane: new Map(), inside: new Map() };
+  for (const t of graph.tracks) {
+    // Zatoczki P&D mają własne zasady (grupa wjazd–praca–wyjazd, claims.ts), a miejsce palety leży
+    // na węźle styku z aleją – reguła „dojazd, nie przejazd” odcinała do nich dojazd z bliższego toru.
+    if (t.twin === undefined || t.bay) continue;
+    const lane = Math.min(t.id, t.twin);
+    for (let i = 1; i < t.nodes.length; i++) s.edgeLane.set(`${t.nodes[i - 1]}:${t.nodes[i]}`, lane);
+    for (const n of t.nodes) if (graph.adjacency[n].every((e) => e.single)) s.inside.set(n, lane);
+  }
+  singleLanesCache.set(graph, s);
+  return s;
+}
+
+/**
  * Najszybsza trasa jako lista id węzłów (z początkiem i końcem) albo null, gdy nie ma dojazdu.
  * `avoid(a, b)` = krawędź a → b wyłączona (objazd zajętego odcinka).
  */
 export function findPath(graph: Graph, from: number, to: number, avoid?: (a: number, b: number) => boolean): number[] | null {
   if (from === to) return [from];
+  // Pas jednotorowy to dojazd do miejsca w nim, nie przejazd (3.12, bufor wysyłkowy z dwoma
+  // wylotami): wózek wjeżdża w pas, gdy w nim zaczyna albo kończy trasę. Inaczej dwa wózki
+  // wjeżdżające z obu końców, każdy do swojego miejsca, spotykały się czołowo, gdy jeden chciał
+  // jechać dalej przez pozycję drugiego.
+  const lanes = singleLanes(graph);
+  const ownLanes = new Set([lanes.inside.get(from), lanes.inside.get(to)].filter((l) => l !== undefined));
   const own = new Set([...graph.adjacency[from], ...graph.adjacency[to]].map((e) => e.aisleKey).filter(Boolean));
   const penalty = (key: string | undefined) => (key && !own.has(key) ? AISLE_ROUTE_PENALTY : 1);
   const target = graph.nodes[to];
@@ -90,6 +123,7 @@ export function findPath(graph: Graph, from: number, to: number, avoid?: (a: num
     for (const edge of graph.adjacency[current]) {
       if (closed.has(edge.to)) continue;
       if (avoid?.(current, edge.to)) continue;
+      if (edge.single && lanes.edgeLane.has(`${current}:${edge.to}`) && !ownLanes.has(lanes.edgeLane.get(`${current}:${edge.to}`)!)) continue;
       const next = base + (edge.length / edge.speedMps) * penalty(edge.aisleKey);
       if (next < (cost.get(edge.to) ?? Infinity)) {
         cost.set(edge.to, next);

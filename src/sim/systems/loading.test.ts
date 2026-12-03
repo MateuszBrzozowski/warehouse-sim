@@ -77,8 +77,8 @@ describe('załadunek', () => {
     route.orderIds.push(last.id);
     route.stopOrder.push(last.storeId);
     engine.step();
-    // Naczepa na jedną paletę – dwa sklepy się nie zmieszczą.
-    world.locations[route.dockId!].capacity = 1;
+    // Naczepa na jedną paletę – dwa sklepy się nie zmieszczą (brama trasy to brama przed jej polem).
+    for (const d of world.layout.docks) if (d.kind === 'outbound') world.locations[d.id].capacity = 1;
     runUntil(engine, () => route.status === 'departed', 4 * 3600);
     expect(route.loadedPallets).toBe(1);
     expect(last.lines[0].missing).toBe(0); // ostatni sklep jest w głębi naczepy

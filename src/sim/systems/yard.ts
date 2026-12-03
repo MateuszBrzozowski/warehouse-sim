@@ -28,6 +28,8 @@ import { polylineDrive, sampleMotion } from '../movement/motion';
 import type { Rng } from '../rng';
 import { bufferSpots, dockTruck } from './inbound';
 import { OUTBOUND_TRUCK_BEFORE_CUTOFF_S } from '../worldgen/orders';
+import { OUTBOUND_BUFFER_ZONE, OUTBOUND_ZONE } from '../worldgen/warehouse';
+import { fieldIdOf, fieldSpots, parseFieldId } from '../wms/picking';
 
 /** Awizowany przyjazd TIR-a trasy: tyle przed cut-off (faktyczny przyjazd – Route.truckEta). */
 export { OUTBOUND_TRUCK_BEFORE_CUTOFF_S };
@@ -215,33 +217,49 @@ export function routeTruckWaiting(route: Route): boolean {
   return s === 'toParking' || s === 'parked' || s === 'toExternal' || s === 'external';
 }
 
-/** Trasa trzyma pole odkładcze swojego doku (puszczona albo z TIR-em przypisanym do doku, pole jeszcze nieoddane). */
+/** Trasa trzyma swoje pole odkładcze (przed bramą albo w buforze), dopóki go nie oddała po załadunku. */
 export function holdsField(r: Route): boolean {
-  return r.status !== 'departed' && !!r.dockId && !r.fieldReleased;
+  return r.status !== 'departed' && !!r.fieldId && !r.fieldReleased;
 }
 
 /**
- * Doki WZ wolne dla nowej trasy: otwarte i bez trasy, która trzyma ich pole, od najniższego numeru.
- * Pod dokiem może jeszcze stać TIR załadowanej trasy (dokumenty) – nowa trasa kompletuje na pole,
- * a jej TIR podjedzie, gdy tamten odjedzie (outboundDoorBusy).
+ * Wolne pola odkładcze dla nowej trasy (3.12): najpierw pola przed bramami (krótki załadunek),
+ * od najniższego numeru, potem bufor wysyłkowy. Pole przed zamkniętą bramą nie jest dawane.
+ */
+export function freeOutboundFields(world: WorldState): Id[] {
+  const held = new Set(Object.values(world.routes).flatMap((r) => (holdsField(r) ? [r.fieldId!] : [])));
+  const outbound = world.layout.docks.filter((d) => d.kind === 'outbound').sort((a, b) => a.number - b.number);
+  const gate = outbound.filter((d) => !world.closedDocks.includes(d.id)).map((d) => fieldIdOf(OUTBOUND_ZONE, d.number));
+  const buffer = outbound.map((d) => fieldIdOf(OUTBOUND_BUFFER_ZONE, d.number)).filter((id) => fieldSpots(world, id).length > 0);
+  return [...gate, ...buffer].filter((id) => !held.has(id));
+}
+
+/**
+ * Bramy WZ wolne dla TIR-a: otwarte i bez trasy, której TIR stoi pod nią albo do niej jedzie
+ * (trasa ma bramę od przydziału do odjazdu). Pole przed bramą może należeć do innej trasy.
  */
 export function freeOutboundDocks(world: WorldState): Id[] {
-  const busy = new Set(Object.values(world.routes).flatMap((r) => (holdsField(r) ? [r.dockId!] : [])));
+  const busy = new Set(Object.values(world.routes).flatMap((r) => (r.status !== 'departed' && r.dockId ? [r.dockId] : [])));
   return world.layout.docks
     .filter((d) => d.kind === 'outbound' && !busy.has(d.id) && !world.closedDocks.includes(d.id))
     .sort((a, b) => a.number - b.number)
     .map((d) => d.id);
 }
 
-/** Pod dokiem trasy stoi (albo właśnie podjeżdża) TIR innej trasy, która oddała już pole. */
-export function outboundDoorBusy(world: WorldState, route: Route): Route | null {
-  if (!route.dockId) return null;
-  for (const o of Object.values(world.routes)) {
-    if (o.id === route.id || o.status === 'departed' || o.dockId !== route.dockId) continue;
-    const s = o.truck?.stage;
-    if (s === 'toDock' || s === 'docked') return o;
-  }
-  return null;
+/**
+ * Brama dla TIR-a trasy (automat): trasa z polem przed bramą WZ-n czeka na bramę WZ-n – nie bierze
+ * cudzej, żeby nie wozić palet przez pół hali (3.12, zasada gracza; gracz w trybie ręcznym może
+ * podstawić pod dowolną). Gdy ta brama jest zamknięta – najbliższa wolna. Trasa z buforu WB-n:
+ * najpierw WZ-n (na jej wysokości), potem najbliższa wolna. Trasa bez pola – najniższy numer.
+ */
+export function chooseOutboundDock(world: WorldState, route: Route): Id | null {
+  const free = freeOutboundDocks(world);
+  if (free.length === 0) return null;
+  if (!route.fieldId) return free[0];
+  const field = parseFieldId(route.fieldId);
+  if (!field.buffer && !world.closedDocks.includes(route.fieldId)) return free.includes(route.fieldId) ? route.fieldId : null;
+  const numberOf = (id: Id) => world.layout.docks.find((d) => d.id === id)?.number ?? 0;
+  return [...free].sort((a, b) => Math.abs(numberOf(a) - field.number) - Math.abs(numberOf(b) - field.number) || numberOf(a) - numberOf(b))[0];
 }
 
 function moveOutboundTrucks(world: WorldState, changes: ChangeTracker, warned: Set<Id>): void {
@@ -271,12 +289,12 @@ function moveOutboundTrucks(world: WorldState, changes: ChangeTracker, warned: S
       advanceGateQueue(world);
     } else if (truck.stage === 'toParking' && !truck.motion) {
       truck.stage = 'parked';
-    } else if (truck.stage === 'parked' && r.dockId && world.dispatchMode === 'auto' && !outboundDoorBusy(world, r)) {
+    } else if (truck.stage === 'parked' && world.dispatchMode === 'auto' && takeDoor(world, r)) {
       sendToOutboundDock(world, r);
     } else if (truck.stage === 'toExternal' && !truck.motion) {
       truck.stage = 'external';
       truck.externalSince = world.time;
-    } else if (truck.stage === 'external' && r.dockId && world.dispatchMode === 'auto' && !outboundDoorBusy(world, r)) {
+    } else if (truck.stage === 'external' && world.dispatchMode === 'auto' && takeDoor(world, r)) {
       recall(world, truck, r.id);
     } else if (truck.stage === 'returning' && world.time >= (truck.stageUntil ?? 0)) {
       r.truck = { ...newTruck(world), called: true };
@@ -291,14 +309,16 @@ function moveOutboundTrucks(world: WorldState, changes: ChangeTracker, warned: S
   }
 }
 
+/** Trasa ma bramę dla swojego TIR-a: już ją ma albo dostaje teraz wolną (chooseOutboundDock). */
+function takeDoor(world: WorldState, r: Route): boolean {
+  r.dockId ??= chooseOutboundDock(world, r);
+  return !!r.dockId;
+}
+
 /** Po rejestracji: pod dok trasy (albo wolny dok WZ), inaczej parking na placu, a gdy pełny – parking zewnętrzny. */
 function admitRouteTruck(world: WorldState, r: Route, changes: ChangeTracker, warned: Set<Id>): void {
   const truck = r.truck!;
-  if (!r.dockId) {
-    const free = freeOutboundDocks(world);
-    if (free.length > 0) r.dockId = free[0];
-  }
-  if (r.dockId && !outboundDoorBusy(world, r)) {
+  if (takeDoor(world, r)) {
     sendToOutboundDock(world, r);
     return;
   }
@@ -311,15 +331,7 @@ function admitRouteTruck(world: WorldState, r: Route, changes: ChangeTracker, wa
     truck.stage = 'toParking';
     const p = world.layout.yard.parking[spot];
     truck.motion = { phases: [polylineDrive([pose(truck), { x: world.layout.yard.laneInX, y: p.y }, p], world.time, DRIVE_MPS, { turnSeconds: TURN_SECONDS })] };
-    const door = outboundDoorBusy(world, r);
-    noticeOnce(
-      changes,
-      warned,
-      `${r.id}-park`,
-      door
-        ? `TIR trasy ${r.id} (${r.name}) czeka na parkingu – pod dokiem ${r.dockId} stoi jeszcze TIR trasy ${door.id} (dokumenty).`
-        : `TIR trasy ${r.id} (${r.name}) czeka na parkingu – wszystkie doki WZ są zajęte.`,
-    );
+    noticeOnce(changes, warned, `${r.id}-park`, `TIR trasy ${r.id} (${r.name}) czeka na parkingu – wszystkie bramy WZ są zajęte.`);
     return;
   }
   sendAway(world, truck);
@@ -838,11 +850,9 @@ export function gateSend(world: WorldState, truckId: Id, target: GateTarget): Co
       sendToDock(world, a, dock.id);
     } else if (r) {
       if (dock.kind !== 'outbound') return { ok: false, reason: 'TIR po trasę można podstawić tylko pod dok wysyłek.' };
-      if (r.dockId && r.dockId !== dock.id) return { ok: false, reason: `Trasa ${r.id} ma już dok ${r.dockId}.` };
-      if (!r.dockId && !freeOutboundDocks(world).includes(dock.id)) return { ok: false, reason: `Dok ${dock.id} jest zajęty.` };
+      if (r.dockId && r.dockId !== dock.id) return { ok: false, reason: `Trasa ${r.id} ma już bramę ${r.dockId}.` };
+      if (!r.dockId && !freeOutboundDocks(world).includes(dock.id)) return { ok: false, reason: `Brama ${dock.id} jest zajęta.` };
       r.dockId = dock.id;
-      const door = outboundDoorBusy(world, r);
-      if (door) return { ok: false, reason: `Pod dokiem ${dock.id} stoi jeszcze TIR trasy ${door.id} – podjedzie po jego odjeździe.` };
       sendToOutboundDock(world, r);
     }
   }
@@ -852,8 +862,8 @@ export function gateSend(world: WorldState, truckId: Id, target: GateTarget): Co
 }
 
 /**
- * Gracz podstawia TIR-a trasy z parkingu pod dok wysyłek: pod dok trasy (pole odkładcze, które
- * dał jej WMS), a gdy trasa jeszcze go nie ma – pod wskazany wolny dok WZ.
+ * Gracz podstawia TIR-a trasy z parkingu pod bramę WZ: pod bramę, którą trasa już ma, a gdy
+ * jeszcze jej nie ma – pod wskazaną wolną (pole trasy może być przed inną bramą albo w buforze).
  */
 export function sendRouteTruck(world: WorldState, routeId: Id, dockId: Id): CommandResult {
   const r = world.routes[routeId];
@@ -862,11 +872,9 @@ export function sendRouteTruck(world: WorldState, routeId: Id, dockId: Id): Comm
   const dock = world.layout.docks.find((d) => d.id === dockId);
   if (!dock || dock.kind !== 'outbound') return { ok: false, reason: 'TIR po trasę można podstawić tylko pod dok wysyłek.' };
   if (world.closedDocks.includes(dockId)) return { ok: false, reason: `Dok ${dockId} jest zamknięty.` };
-  if (r.dockId && r.dockId !== dockId) return { ok: false, reason: `Trasa ${r.id} ma pole odkładcze przy doku ${r.dockId}.` };
-  if (!r.dockId && !freeOutboundDocks(world).includes(dockId)) return { ok: false, reason: `Dok ${dockId} jest zajęty.` };
+  if (r.dockId && r.dockId !== dockId) return { ok: false, reason: `Trasa ${r.id} ma już bramę ${r.dockId}.` };
+  if (!r.dockId && !freeOutboundDocks(world).includes(dockId)) return { ok: false, reason: `Brama ${dockId} jest zajęta.` };
   r.dockId = dockId;
-  const door = outboundDoorBusy(world, r);
-  if (door) return { ok: false, reason: `Pod dokiem ${dockId} stoi jeszcze TIR trasy ${door.id} – podjedzie po jego odjeździe.` };
   sendToOutboundDock(world, r);
   return { ok: true };
 }

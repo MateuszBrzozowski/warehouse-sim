@@ -110,12 +110,14 @@ describe('wysyłka ręcznie', () => {
     runUntil(engine, () => route.truck?.registeredAt != null, 600);
     expect(gateSend(world, route.id, { kind: 'parking' })).toEqual({ ok: true });
     runUntil(engine, () => route.truck?.stage === 'parked', 900);
-    // WMS dał trasie dok (pole), ale TIR stoi na parkingu.
-    runUntil(engine, () => route.dockId !== null, 300);
+    // WMS dał trasie pole (przed bramą WZ-01), ale TIR stoi na parkingu – bramę podstawia gracz.
+    runUntil(engine, () => !!route.fieldId, 300);
     for (let i = 0; i < 600; i++) engine.step();
     expect(route.truck?.stage).toBe('parked');
 
-    expect(sendRouteTruck(world, route.id, route.dockId!)).toEqual({ ok: true });
+    expect(route.dockId).toBeNull();
+    expect(sendRouteTruck(world, route.id, route.fieldId!)).toEqual({ ok: true }); // brama przed polem
+    expect(route.dockId).toBe(route.fieldId);
     runUntil(engine, () => route.truck?.stage === 'docked', 1200);
     // Palety na polu, ale bez polecenia nikt nie ładuje.
     runUntil(engine, () => Object.values(world.tasks).some((t) => t.type === 'load' && t.routeId === route.id), 3600);

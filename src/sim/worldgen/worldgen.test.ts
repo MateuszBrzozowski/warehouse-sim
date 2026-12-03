@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Rect } from '../model/types';
 import { formatAddress, isLocationAddress, parseAddress } from './address';
 import { DEFAULT_WAREHOUSE, type WarehouseConfig } from './config';
-import { beamHeights, generateWarehouse, INBOUND_ZONE, OUTBOUND_ZONE } from './warehouse';
+import { beamHeights, generateWarehouse, INBOUND_ZONE, OUTBOUND_BUFFER_ZONE, OUTBOUND_ZONE } from './warehouse';
 import { buildLayoutGraph, nodeAtPoint } from '../pathing/graph';
 import { findPath } from '../pathing/astar';
 
@@ -42,7 +42,7 @@ describe('generateWarehouse – hala startowa', () => {
   const { layout, locations } = generateWarehouse(DEFAULT_WAREHOUSE);
   const allBays = Object.values(layout.bays);
   const isHandover = (b: { zone: string }) => b.zone === 'PA' || b.zone === 'PB';
-  const bays = allBays.filter((b) => b.zone !== INBOUND_ZONE && b.zone !== OUTBOUND_ZONE && !isHandover(b));
+  const bays = allBays.filter((b) => b.zone !== INBOUND_ZONE && b.zone !== OUTBOUND_ZONE && b.zone !== OUTBOUND_BUFFER_ZONE && !isHandover(b));
   const rackLocations = Object.values(locations).filter((l) => l.type === 'pick' || l.type === 'reserve');
 
   it('ma 29 520 miejsc paletowych w 1 640 gniazdach regałów', () => {
@@ -176,7 +176,9 @@ describe('generateWarehouse – bufor przyjęć i naczepy', () => {
 
 describe('generateWarehouse – pola odkładcze wysyłek', () => {
   const { layout, locations } = generateWarehouse(DEFAULT_WAREHOUSE);
-  const staging = layout.areas.find((a) => a.kind === 'staging')!;
+  const staging = layout.areas.find((a) => a.id === 'staging')!;
+  const buffer = layout.areas.find((a) => a.id === 'outbound-buffer')!;
+  const bufferBays = Object.values(layout.bays).filter((b) => b.zone === OUTBOUND_BUFFER_ZONE);
   const fieldBays = Object.values(layout.bays).filter((b) => b.zone === OUTBOUND_ZONE);
   const graph = buildLayoutGraph(layout);
 
@@ -184,7 +186,7 @@ describe('generateWarehouse – pola odkładcze wysyłek', () => {
     expect(layout.lanes.filter((l) => l.id.startsWith('staging-'))).toHaveLength(24);
     expect(layout.lanes.filter((l) => l.id.startsWith('staging-')).every((l) => l.singleTrack)).toBe(true);
     expect(fieldBays).toHaveLength(24 * 12);
-    const spots = Object.values(locations).filter((l) => l.type === 'staging');
+    const spots = Object.values(locations).filter((l) => l.type === 'staging' && l.zone === OUTBOUND_ZONE);
     expect(spots).toHaveLength(24 * 36);
     for (const b of fieldBays) {
       expect(b.x >= staging.x - EPS && b.x + b.w <= staging.x + staging.w + EPS, b.id).toBe(true);
@@ -197,15 +199,46 @@ describe('generateWarehouse – pola odkładcze wysyłek', () => {
     const dock = layout.docks.find((d) => d.id === 'WZ-05')!;
     expect(lane.y1).toBeCloseTo(dock.y + dock.h / 2);
     expect(Math.max(lane.x1, lane.x2)).toBeCloseTo(dock.x);
-    expect(Math.min(lane.x1, lane.x2)).toBeCloseTo(152.2);
+    expect(Math.min(lane.x1, lane.x2)).toBeCloseTo(176.1); // aleja przeładunkowa
     expect(layout.bays['WZ-05-001'].x).toBeGreaterThan(layout.bays['WZ-05-003'].x);
     expect(locations['WZ-05-001-0-1'].type).toBe('staging');
+  });
+
+  it('bufor wysyłkowy: 24 pola po 36 miejsc, pas przelotowy od prawej alei głównej do alei przeładunkowej, w swojej strefie', () => {
+    const lanes = layout.lanes.filter((l) => l.id.startsWith('obuffer-'));
+    expect(lanes).toHaveLength(24);
+    for (const l of lanes) {
+      expect(l.singleTrack).toBe(true);
+      expect(Math.min(l.x1, l.x2)).toBeCloseTo(152.2);
+      expect(Math.max(l.x1, l.x2)).toBeCloseTo(176.1);
+    }
+    expect(Object.values(locations).filter((l) => l.type === 'staging' && l.zone === OUTBOUND_BUFFER_ZONE)).toHaveLength(24 * 36);
+    // Pole WB-n na przedłużeniu pasa bramy WZ-n.
+    const wb = layout.lanes.find((l) => l.id === 'obuffer-WB-05')!;
+    expect(wb.y1).toBeCloseTo(layout.lanes.find((l) => l.id === 'staging-WZ-05')!.y1);
+    for (const b of bufferBays) {
+      expect(b.x >= buffer.x - EPS && b.x + b.w <= buffer.x + buffer.w + EPS, b.id).toBe(true);
+      expect(b.y >= buffer.y - EPS && b.y + b.h <= buffer.y + buffer.h + EPS, b.id).toBe(true);
+    }
+  });
+
+  it('z bufora da się dojechać do każdej rampy WZ (paleciak przez aleję przeładunkową)', () => {
+    for (const n of [1, 9, 24]) {
+      const bay = layout.bays[`WB-${String(n).padStart(2, '0')}-003`];
+      const from = nodeAtPoint(graph, bay.accessX, bay.accessY)!;
+      for (const d of ['WZ-01', 'WZ-12', 'WZ-24']) {
+        const a = locations[d].access!;
+        const to = nodeAtPoint(graph, a.x, a.y);
+        expect(to, d).toBeDefined();
+        expect(findPath(graph, from, to!), `WB-${n} → ${d}`).not.toBeNull();
+      }
+    }
   });
 
   it('do każdego miejsca na polu da się dojechać z alei głównej', () => {
     // Start z alei głównej przy polach: tor w dół drogi x = 152,2 (prawy pas po stronie zachodniej).
     const start = nodeAtPoint(graph, layout.parking.x, layout.parking.y)!;
-    for (const b of fieldBays.filter((_, i) => i % 7 === 0)) {
+    for (const b of [...fieldBays, ...bufferBays].filter((_, i) => i % 7 === 0)) {
       const stop = nodeAtPoint(graph, b.accessX, b.accessY);
       expect(stop, b.id).toBeDefined();
       expect(findPath(graph, start, stop!), b.id).not.toBeNull();

@@ -22,6 +22,7 @@ export const ZONE_COLORS: Record<string, string> = {
   C: '#b5478f', // chemia i aerozole
   PZ: '#6f86a8', // bufor przyjęć – miejsca na podłodze przed dokami
   WZ: '#c9822f', // pola odkładcze wysyłek – miejsca na podłodze przed dokami WZ
+  WB: '#d9a441', // bufor wysyłkowy – pola bez bramy, między strefą A a aleją przeładunkową
   PA: '#2fae9a', // stanowiska przekazania palet (P&D) między podstrefami A
   PB: '#2fae9a', // i B – przy czołach regałów
 };
@@ -32,6 +33,7 @@ export const ZONE_NAMES: Record<string, string> = {
   C: 'Strefa C – chemia i aerozole',
   PZ: 'Bufor przyjęć',
   WZ: 'Pole odkładcze wysyłek',
+  WB: 'Bufor wysyłkowy',
   PA: 'Przekazanie palet (P&D)',
 };
 

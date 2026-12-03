@@ -26,7 +26,7 @@ import { cartonsPerPallet } from '../worldgen/skus';
 import { pickFacesOf, pickLocationOf } from '../wms/putaway';
 import { cancelTask, createMoveTask, createPickChain, isActive, palletInTask } from './tasks';
 import { splitLegs } from '../wms/pickZones';
-import { freeOutboundDocks, routeTruckWaiting, sendOutboundTruckAway, type CommandResult } from './yard';
+import { freeOutboundDocks, freeOutboundFields, sendOutboundTruckAway, type CommandResult } from './yard';
 import { doesTask } from '../wms/roles';
 import { enqueuePaperwork, paperworkSeconds, tickPaperwork } from './paperwork';
 
@@ -48,7 +48,7 @@ export function createOutboundSystem(config: OutboundConfig = DEFAULT_OUTBOUND_C
       if (w.status !== 'planned' || w.releaseAt > world.time) continue;
       if (world.waveMode === 'auto' || w.releaseAt < GAME_START_TIME) releaseWave(world, w.id, ctx.changes);
     }
-    assignDocks(world, ctx.changes, warnedNoDock);
+    assignFields(world, ctx.changes, warnedNoDock);
     const active = activeTasksByOrder(world);
     const topUp = world.time % TOP_UP_EVERY_SECONDS === 0;
     // Wolny stan do dokładania alokacji liniom z brakiem (towar mógł przyjść z dostawą).
@@ -56,7 +56,7 @@ export function createOutboundSystem(config: OutboundConfig = DEFAULT_OUTBOUND_C
     for (const r of sortedRoutes(world)) {
       if (r.status !== 'released' || r.paperwork || r.loadDone) continue;
       if (free) reallocate(world, r, free);
-      if (!r.dockId) continue;
+      if (!r.fieldId) continue;
       createPickTasks(world, r, active, ctx.changes, warnedFieldFull);
       if (topUp) topUpShorts(world, r, active, ctx.changes);
       updateOrderStatuses(world, r, active);
@@ -190,7 +190,7 @@ function releaseRoutes(world: WorldState, routes: Route[], changes: ChangeTracke
       allocateOrder(order, free);
     }
   }
-  assignDocks(world, changes, new Set());
+  assignFields(world, changes, new Set());
 }
 
 /**
@@ -248,27 +248,24 @@ export function setWaveMode(world: WorldState, mode: WorldState['waveMode']): vo
 }
 
 /**
- * Dyspozytor doków WZ: dok dostaje puszczona trasa bez doku i trasa, której TIR już czeka na
- * parkingu albo na parkingu zewnętrznym (także przed puszczeniem fali) – najpierw najbliższy
- * cut-off, wolny dok o najniższym numerze. Dok jest wolny, gdy nie ma na nim trasy w toku.
+ * Pola odkładcze (3.12, W1): puszczona trasa bez pola dostaje wolne pole – najpierw najbliższy
+ * cut-off. Najpierw pole przed bramą, pod którą już stoi jej TIR, potem pola przed bramami (od
+ * najniższego numeru), a gdy wszystkie zajęte – bufor wysyłkowy. Bramę dla TIR-a przydziela plac
+ * (yard.chooseOutboundDock), osobno: pole przed bramą może należeć do innej trasy niż TIR pod nią.
  */
-function assignDocks(world: WorldState, changes: ChangeTracker, warned: Set<Id>): void {
-  // Ręcznie (etap 10a): WMS daje dok (pole odkładcze) tylko puszczonej trasie – bez niego nie ruszy
-  // kompletacja. TIR-a pod dok podstawia gracz; czekający TIR trasy jeszcze niepuszczonej dostaje dok od gracza.
-  const manual = world.dispatchMode === 'manual';
-  const waiting = sortedRoutes(world).filter(
-    (r) => !r.dockId && (r.status === 'released' || (!manual && r.status === 'planned' && routeTruckWaiting(r))),
-  );
+function assignFields(world: WorldState, changes: ChangeTracker, warned: Set<Id>): void {
+  const waiting = sortedRoutes(world).filter((r) => !r.fieldId && r.status === 'released');
   if (waiting.length === 0) return;
-  const free = freeOutboundDocks(world);
+  const free = freeOutboundFields(world);
   for (const route of waiting) {
-    const dock = free.shift();
-    if (dock) {
-      route.dockId = dock;
+    const own = route.dockId ? free.indexOf(route.dockId) : -1; // pole przed bramą WZ-03 ma id "WZ-03"
+    const field = own >= 0 ? free.splice(own, 1)[0] : free.shift();
+    if (field) {
+      route.fieldId = field;
       warned.delete(route.id);
-    } else if (route.status === 'released' && !warned.has(route.id)) {
+    } else if (!warned.has(route.id)) {
       warned.add(route.id);
-      changes.notice(`Trasa ${route.id} (${route.name}) czeka na wolny dok wysyłek.`);
+      changes.notice(`Trasa ${route.id} (${route.name}) czeka na wolne pole odkładcze.`);
     }
   }
 }
@@ -313,7 +310,7 @@ function createPickTasks(world: WorldState, route: Route, active: Map<Id, Task[]
     for (const f of full) fullCartons.set(f.skuId, (fullCartons.get(f.skuId) ?? 0) + f.cartons);
     const toPick = order.lines.map((l) => ({ skuId: l.skuId, cartons: (l.allocated ?? 0) - (fullCartons.get(l.skuId) ?? 0) }));
     const pallets = planPickPallets(world, toPick);
-    const spots = fieldSpots(world, route.dockId!).filter((l) => l.palletIds.length === 0 && !l.reservedByTaskId && !l.blocked);
+    const spots = fieldSpots(world, route.fieldId!).filter((l) => l.palletIds.length === 0 && !l.reservedByTaskId && !l.blocked);
     if (spots.length < pallets.length + full.length) {
       if (!warned.has(route.id)) {
         warned.add(route.id);
@@ -465,7 +462,7 @@ function topUpShorts(world: WorldState, route: Route, active: Map<Id, Task[]>, c
       // Najpierw na paletę tego sklepu, która stoi na polu i ma miejsce – osobna mała paleta
       // to dodatkowe miejsce na naczepie (kilka dobrań i trasa się nie mieści).
       const into = mergeTarget(world, route, order.id, stops);
-      const spot = into ? world.locations[into.locationId!] : chooseFieldSpot(world, route.dockId!);
+      const spot = into ? world.locations[into.locationId!] : chooseFieldSpot(world, route.fieldId!);
       if (!spot) return;
       const result = createPickChain(world, order.id, stops, spot.id, changes, {
         priority: pickPriority(route) + 1,
@@ -489,10 +486,10 @@ function topUpShorts(world: WorldState, route: Route, active: Map<Id, Task[]>, c
  * producenta). Bierzemy najniższą – dobranie wyrównuje niepełne palety.
  */
 function mergeTarget(world: WorldState, route: Route, orderId: Id, stops: PickStop[]): Pallet | null {
-  if (!route.dockId) return null;
+  if (!route.fieldId) return null;
   const extra = cartonLoad(world, stops);
   let best: Pallet | null = null;
-  for (const spot of fieldSpots(world, route.dockId)) {
+  for (const spot of fieldSpots(world, route.fieldId)) {
     for (const id of spot.palletIds) {
       const p = world.pallets[id];
       if (!p || p.orderId !== orderId || p.skuId || palletInTask(world, p.id)) continue;
@@ -539,14 +536,14 @@ function loadTasksByRoute(world: WorldState): Map<Id, Task[]> {
  */
 function releaseFields(world: WorldState): void {
   for (const r of Object.values(world.routes)) {
-    if (r.status !== 'released' || r.fieldReleased || r.loadedAt == null || !r.dockId) continue;
-    if (fieldSpots(world, r.dockId).every((l) => l.palletIds.length === 0 && !l.reservedByTaskId)) r.fieldReleased = true;
+    if (r.status !== 'released' || r.fieldReleased || r.loadedAt == null || !r.fieldId) continue;
+    if (fieldSpots(world, r.fieldId).every((l) => l.palletIds.length === 0 && !l.reservedByTaskId)) r.fieldReleased = true;
   }
 }
 
 /** Pole trasy jest puste (wszystko na naczepie albo nic nie stoi). */
 function fieldEmpty(world: WorldState, route: Route): boolean {
-  return !route.dockId || fieldSpots(world, route.dockId).every((l) => l.palletIds.length === 0);
+  return !route.fieldId || fieldSpots(world, route.fieldId).every((l) => l.palletIds.length === 0);
 }
 
 /** Naczepa trasy nie ma już ani jednego wolnego miejsca na paletę. */
@@ -570,7 +567,7 @@ function createLoadTasks(world: WorldState, route: Route, active: Map<Id, Task[]
   const trailer = route.dockId ? world.locations[route.dockId] : undefined;
   if (!trailer) return;
   const onField = new Map<Id, Pallet[]>(); // zamówienie → palety na polu
-  for (const spot of fieldSpots(world, route.dockId!)) {
+  for (const spot of route.fieldId ? fieldSpots(world, route.fieldId) : []) {
     for (const id of spot.palletIds) {
       const p = world.pallets[id];
       if (!p?.orderId) continue;
@@ -730,7 +727,9 @@ function departRoute(world: WorldState, route: Route, changes: ChangeTracker): v
       changes.location(trailer.id);
     }
     // Oddane pole (fieldReleased) było puste i należy już do następnej trasy – jej palet nie ruszamy.
-    for (const spot of route.fieldReleased ? [] : fieldSpots(world, route.dockId)) {
+  }
+  if (route.fieldId) {
+    for (const spot of route.fieldReleased ? [] : fieldSpots(world, route.fieldId)) {
       if (spot.palletIds.length === 0) continue;
       for (const id of spot.palletIds) {
         const p = world.pallets[id];

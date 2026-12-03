@@ -5,7 +5,7 @@ import { pickFacesOf, putawayRating } from '../sim/wms/putaway';
 import { formatClock, formatDate } from '../sim/time';
 import { CATEGORY_LABELS } from '../sim/worldgen/catalog';
 import { cartonsPerPallet } from '../sim/worldgen/skus';
-import { INBOUND_ZONE, OUTBOUND_ZONE } from '../sim/worldgen/warehouse';
+import { INBOUND_ZONE, OUTBOUND_BUFFER_ZONE, OUTBOUND_ZONE } from '../sim/worldgen/warehouse';
 import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
@@ -309,7 +309,7 @@ function BayGrid({ bay, selectedId }: { bay: RackBay; selectedId: string | null 
         <div>
           <h2>{bay.id}</h2>
           <p>
-            {ZONE_NAMES[bay.zone] ?? `Strefa ${bay.zone}`} · {bay.zone === INBOUND_ZONE || bay.zone === OUTBOUND_ZONE ? 'dok' : 'aleja'} {bay.aisle} · strona{' '}
+            {ZONE_NAMES[bay.zone] ?? `Strefa ${bay.zone}`} · {bay.zone === INBOUND_ZONE || bay.zone === OUTBOUND_ZONE ? 'dok' : bay.zone === OUTBOUND_BUFFER_ZONE ? 'pole' : 'aleja'} {bay.aisle} · strona{' '}
             {bay.side === 'left' ? 'lewa' : 'prawa'}
           </p>
         </div>
@@ -416,9 +416,9 @@ function LocationDetails({ location: l, bay }: { location: Location; bay: RackBa
   const onShelf = pallets.reduce((s, p) => s + p.lines.reduce((t, x) => t + x.cartons, 0), 0);
   const pickSku = l.pickSku ? world.skus[l.pickSku.skuId] : undefined;
   const routes = useSimStore((s) => s.routes);
-  // Pole odkładcze należy do trasy, która ma teraz ten dok WZ.
-  const fieldRoute =
-    l.type === 'staging' ? routes.find((r) => r.status === 'released' && !r.fieldReleased && r.dockId === `${OUTBOUND_ZONE}-${String(l.aisle).padStart(2, '0')}`) : undefined;
+  // Pole odkładcze (przed bramą "WZ-03" albo w buforze "WB-07") należy do trasy, która je teraz ma.
+  const fieldId = `${l.zone}-${String(l.aisle).padStart(2, '0')}`;
+  const fieldRoute = l.type === 'staging' ? routes.find((r) => r.status === 'released' && !r.fieldReleased && r.fieldId === fieldId) : undefined;
 
   return (
     <section className="details">

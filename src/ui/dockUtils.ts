@@ -46,7 +46,8 @@ export function freeDockIds(world: SimWorldData, snapshot: SimSnapshot, appointm
     .map((d) => d.id);
   const outbound = docks
     .filter((d) => d.kind === 'outbound' && !closed.has(d.id))
-    .filter((d) => !routes.some((r) => r.status !== 'departed' && r.dockId === d.id && !r.fieldReleased))
+    // Brama jest wolna, gdy żaden TIR trasy jej nie ma (pole przed nią może należeć do innej trasy).
+    .filter((d) => !routes.some((r) => r.status !== 'departed' && r.dockId === d.id))
     .map((d) => d.id);
   return { inbound, outbound };
 }

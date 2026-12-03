@@ -11,8 +11,9 @@ import type { Equipment, Id, InboundAppointment, Layout, RackBay, Route, YardTru
 import { drawPosition, sampleMotion } from '../sim/movement/motion';
 import { truckPlate } from '../sim/plates';
 import { specFor } from '../sim/movement/equipment';
-import { INBOUND_ZONE, OUTBOUND_ZONE } from '../sim/worldgen/warehouse';
+import { INBOUND_ZONE, OUTBOUND_BUFFER_ZONE, OUTBOUND_ZONE } from '../sim/worldgen/warehouse';
 import { Camera } from './camera';
+import { mapAnchor } from './mapAnchor';
 import { MotionHistory, nextFrameTime, type PlaybackState } from './playback';
 import { drawCells, type TrafficView } from './cellOverlay';
 import { buildCells, type CellNet } from '../sim/traffic/cells';
@@ -26,8 +27,10 @@ const DOCK_LABEL_MIN_SCALE = 7;
 const VEHICLE_LABEL_MIN_SCALE = 4;
 /** Wózek na swoim postoju: numer od tego przybliżenia (piksele na metr). */
 const PARKED_LABEL_MIN_SCALE = 22;
-const VEHICLE_HIT_RADIUS_M = 2;
-const TRUCK_HIT_RADIUS_M = 7;
+/** Zapas wokół obrysu wózka przy kliknięciu (m) – prostokąt, nie koło: PT przy rampie nie zasłania doku. */
+const VEHICLE_HIT_MARGIN_M = 0.15;
+/** Zapas wokół obrysu TIR-a przy trafieniu kliknięciem (m) – na parkingu stoją gęsto, więc mały. */
+const TRUCK_HIT_MARGIN_M = 0.4;
 
 interface Label {
   text: Text;
@@ -217,7 +220,7 @@ export class HallRenderer {
   private sprites = new Map<Id, VehicleSprite>();
   private selectedVehicleId: Id | null = null;
   /** Pozycje wózków z ostatniej klatki – do trafiania kliknięciem. */
-  private vehiclePositions = new Map<Id, { x: number; y: number }>();
+  private vehiclePositions = new Map<Id, { x: number; y: number; heading: number; halfL: number; halfW: number }>();
 
   constructor(options: HallRendererOptions) {
     this.options = options;
@@ -285,6 +288,15 @@ export class HallRenderer {
       this.updateDockAlerts();
       this.updateVehicles();
       this.followCamera();
+      // Okienka doku i TIR-a jadą razem z mapą i z TIR-em.
+      mapAnchor.frame();
+    });
+    mapAnchor.setView({
+      worldToScreen: (x, y) => this.camera.worldToScreen(x, y),
+      truckPosition: (id) => {
+        const q = this.truckPositions.get(id);
+        return q ? this.camera.worldToScreen(q.x, q.y) : undefined;
+      },
     });
 
     this.redrawLayout();
@@ -295,6 +307,7 @@ export class HallRenderer {
   }
 
   destroy(): void {
+    if (this.app) mapAnchor.setView(null);
     this.destroyed = true;
     this.removeInput?.();
     this.removeInput = null;
@@ -434,8 +447,15 @@ export class HallRenderer {
   }
 
   private yardState: YardState = { appointments: [], routes: [], trailerPallets: {}, closedDocks: [], selectedAppointmentId: null, seed: 0 };
-  private truckLabels = new Map<Id, Text>();
-  private truckPositions = new Map<Id, { x: number; y: number }>();
+  private truckPositions = new Map<Id, { x: number; y: number; heading: number }>();
+  /** TIR pod kursorem (animowana obwódka – widać, w co się kliknie). */
+  private hoverTruckId: Id | null = null;
+  /** TIR z otwartym okienkiem (stała obwódka). */
+  private selectedTruckId: Id | null = null;
+
+  setSelectedTruck(id: Id | null): void {
+    this.selectedTruckId = id;
+  }
 
   /** Plac: asfalt, aleja i droga, portiernia, stanowiska parkingu, plac manewrowy. */
   private redrawYard(): void {
@@ -572,7 +592,7 @@ export class HallRenderer {
       const motion = this.motionHistory.planAt(`truck:${a.id}`, truck.motion, t);
       const s = motion ? sampleMotion(motion, t) : { x: truck.x, y: truck.y, heading: truck.heading };
       seen.add(a.id);
-      this.truckPositions.set(a.id, { x: s.x, y: s.y });
+      this.truckPositions.set(a.id, { x: s.x, y: s.y, heading: s.heading });
       const cos = Math.cos(s.heading);
       const sin = Math.sin(s.heading);
       // Prostokąt w układzie pojazdu (u wzdłuż, v w poprzek; przód = +u) → wielokąt na planie.
@@ -603,37 +623,42 @@ export class HallRenderer {
       g.poly(box(L / 2 - 0.6, L / 2 - 0.35, -widthM / 2 - 0.25, -widthM / 2)).fill({ color: TRUCK_DARK }); // lusterka
       g.poly(box(L / 2 - 0.6, L / 2 - 0.35, widthM / 2, widthM / 2 + 0.25)).fill({ color: TRUCK_DARK });
 
-      let label = this.truckLabels.get(a.id);
-      if (!label) {
-        // Tablica, nie numer awizacji/trasy – co to za TIR, gracz czyta przy rejestracji.
-        label = new Text({
-          text: truckPlate(this.yardState.seed, a.id),
-          style: { fontFamily: 'system-ui, sans-serif', fontSize: 11, fill: this.palette.text, fontWeight: '600' },
+      // Bez tablicy nad ciężarówką (3.12, gracz: zasłaniała i myliła kliknięcia) – tablica jest na karcie TIR-a.
+      // Obwódka: pod kursorem pulsuje (w co kliknę), z otwartym okienkiem – stała.
+      const hover = a.id === this.hoverTruckId;
+      if (hover || a.id === this.selectedTruckId) {
+        const pad = 0.45;
+        const pulse = hover ? 0.55 + 0.45 * Math.sin(performance.now() / 160) : 1;
+        g.poly(box(-L / 2 - pad, L / 2 + pad, -widthM / 2 - pad, widthM / 2 + pad)).stroke({
+          width: Math.max(0.18, 2.2 / c.scale),
+          color: hover ? '#ffd23f' : '#4aa3ff',
+          alpha: pulse,
         });
-        label.anchor.set(0.5, 1);
-        this.vehicleLabelLayer.addChild(label);
-        this.truckLabels.set(a.id, label);
-      }
-      const visible = c.scale >= VEHICLE_LABEL_MIN_SCALE;
-      label.visible = visible;
-      if (visible) {
-        const q = c.worldToScreen(s.x, s.y);
-        label.position.set(Math.round(q.x), Math.round(q.y - 2.2 * c.scale - 4));
       }
     }
-    for (const [id, label] of this.truckLabels) {
-      if (seen.has(id)) continue;
-      label.destroy();
-      this.truckLabels.delete(id);
-    }
+    if (this.hoverTruckId && !seen.has(this.hoverTruckId)) this.hoverTruckId = null;
   }
 
+  /** TIR pod kursorem: punkt w obrysie (z małym zapasem), przy kilku – ten, którego oś jest najbliżej. */
   private truckAt(sx: number, sy: number): Id | null {
+    const y = this.layout?.yard;
+    if (!y) return null;
     const p = this.camera.screenToWorld(sx, sy);
+    const halfL = (y.truck.cabM + y.truck.trailerM) / 2 + TRUCK_HIT_MARGIN_M;
+    const halfW = y.truck.widthM / 2 + TRUCK_HIT_MARGIN_M;
+    let best: Id | null = null;
+    let bestV = Infinity;
     for (const [id, q] of this.truckPositions) {
-      if (Math.hypot(q.x - p.x, q.y - p.y) <= TRUCK_HIT_RADIUS_M) return id;
+      const dx = p.x - q.x;
+      const dy = p.y - q.y;
+      const u = dx * Math.cos(q.heading) + dy * Math.sin(q.heading);
+      const v = Math.abs(-dx * Math.sin(q.heading) + dy * Math.cos(q.heading));
+      if (Math.abs(u) <= halfL && v <= halfW && v < bestV) {
+        best = id;
+        bestV = v;
+      }
     }
-    return null;
+    return best;
   }
 
   setSelectedVehicle(id: Id | null): void {
@@ -750,7 +775,7 @@ export class HallRenderer {
       // Bufor i pola odkładcze na podłodze zawsze pokazują zajętość: puste miejsca są ledwo widoczne.
       // Stanowiska P&D (przekazanie palet między podstrefami) – też według zajętości, ale wyraźniej.
       const handover = b.zone === 'PA' || b.zone === 'PB';
-      const byFill = this.colorMode === 'fill' || b.zone === INBOUND_ZONE || b.zone === OUTBOUND_ZONE || handover;
+      const byFill = this.colorMode === 'fill' || b.zone === INBOUND_ZONE || b.zone === OUTBOUND_ZONE || b.zone === OUTBOUND_BUFFER_ZONE || handover;
       const alpha = byFill ? (handover ? 0.35 : 0.12) + (handover ? 0.65 : 0.88) * (this.bayFill[b.id] ?? 0) : 1;
       this.bays.rect(b.x + 0.06, b.y, b.w - 0.12, b.h).fill({ color, alpha });
     }
@@ -886,7 +911,7 @@ export class HallRenderer {
     };
 
     for (const a of this.layout.areas) {
-      add(a.label, a.x + a.w / 2, a.y + a.h / 2, 0, 13, this.palette.muted);
+      add(a.label, a.x + a.w / 2, a.y + a.h * (a.labelAt ?? 0.5), 0, 13, this.palette.muted);
     }
 
     // Strefy regałów i numery alei liczymy z samych gniazd.
@@ -907,7 +932,7 @@ export class HallRenderer {
     }
 
     for (const [zone, z] of zones) {
-      if (zone === INBOUND_ZONE || zone === OUTBOUND_ZONE) continue; // podpisane jako strefy „Bufor przyjęć” i „Pola odkładcze”
+      if (zone === INBOUND_ZONE || zone === OUTBOUND_ZONE || zone === OUTBOUND_BUFFER_ZONE) continue; // podpisane jako strefy „Bufor przyjęć”, „Pola wysyłek”, „Bufor wysyłek”
       add(ZONE_NAMES[zone] ?? `Strefa ${zone}`, (z.minX + z.maxX) / 2, z.minY - 2.5, 0, 13, this.palette.text, true);
     }
     for (const a of aisles.values()) {
@@ -1027,7 +1052,8 @@ export class HallRenderer {
       sprite.pallet.visible = s.loaded;
       // Wózek bez człowieka (etap 8) – wyblakły; undefined = świat bez wymogu obsady.
       sprite.root.alpha = v.operatorId === null ? 0.4 : 1;
-      this.vehiclePositions.set(v.id, at);
+      const spec = specFor(v.type);
+      this.vehiclePositions.set(v.id, { x: at.x, y: at.y, heading: s.heading, halfL: spec.lengthM / 2, halfW: spec.widthM / 2 });
 
       // Trasa, która jeszcze została do przejechania (zaznaczonego wózka – zawsze i grubsza).
       if (v.motion) {
@@ -1109,10 +1135,22 @@ export class HallRenderer {
 
   private vehicleAt(sx: number, sy: number): Id | null {
     const p = this.camera.screenToWorld(sx, sy);
+    // Punkt w obrysie wózka (z małym zapasem); przy kilku – ten, którego środek jest najbliżej.
+    let best: Id | null = null;
+    let bestD = Infinity;
     for (const [id, v] of this.vehiclePositions) {
-      if (Math.hypot(v.x - p.x, v.y - p.y) <= VEHICLE_HIT_RADIUS_M) return id;
+      const dx = p.x - v.x;
+      const dy = p.y - v.y;
+      const u = Math.abs(dx * Math.cos(v.heading) + dy * Math.sin(v.heading));
+      const w = Math.abs(-dx * Math.sin(v.heading) + dy * Math.cos(v.heading));
+      if (u > v.halfL + VEHICLE_HIT_MARGIN_M || w > v.halfW + VEHICLE_HIT_MARGIN_M) continue;
+      const d = Math.hypot(dx, dy);
+      if (d < bestD) {
+        best = id;
+        bestD = d;
+      }
     }
-    return null;
+    return best;
   }
 
   private bindInput(canvas: HTMLCanvasElement): () => void {
@@ -1215,6 +1253,7 @@ export class HallRenderer {
     const onLostCapture = () => endPan();
 
     const onLeave = () => {
+      this.hoverTruckId = null;
       if (this.tooltip) this.tooltip.visible = false;
     };
 
@@ -1245,7 +1284,10 @@ export class HallRenderer {
     const dock = vehicle || truck ? null : this.dockAt(sx, sy);
     const bay = vehicle || truck || dock ? null : this.bayAt(sx, sy);
     const office = !vehicle && !truck && !dock && !bay && this.officeAt(sx, sy);
-    const text = vehicle ?? (truck ? `TIR ${truck}` : null) ?? (dock ? `Dok ${dock}` : null) ?? bay?.id ?? (office ? 'Biuro – kolejka dokumentów' : null);
+    this.hoverTruckId = truck;
+    // TIR: tablica, nie numer dostawy/trasy – po co przyjechał, gracz czyta przy rejestracji.
+    const text =
+      vehicle ?? (truck ? `TIR ${truckPlate(this.yardState.seed, truck)}` : null) ?? (dock ? `Dok ${dock}` : null) ?? bay?.id ?? (office ? 'Biuro – kolejka dokumentów' : null);
     this.tooltip.visible = text !== null;
     if (this.app) this.app.canvas.style.cursor = text ? 'pointer' : '';
     if (!text) return;

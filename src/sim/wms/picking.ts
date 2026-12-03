@@ -4,7 +4,7 @@
 // reszta linii przechodzi na następną. Chemia jedzie zawsze na osobnych paletach.
 
 import { PALLET_BASE_HEIGHT_CM, type Id, type Location, type PickStop, type WorldState } from '../model/types';
-import { OUTBOUND_ZONE } from '../worldgen/warehouse';
+import { OUTBOUND_BUFFER_ZONE, OUTBOUND_ZONE } from '../worldgen/warehouse';
 import { pickLocationOf } from './putaway';
 
 /** Ładunek palety wysyłkowej bez nośnika: do ok. 1,65 m razem z paletą i do 600 kg. */
@@ -88,27 +88,46 @@ export function planPickPallets(world: WorldState, lines: { skuId: Id; cartons: 
   return pallets;
 }
 
-// Miejsca pola odkładczego przy danym doku WZ. Lokacje są stałe, więc liczymy raz.
-const fieldCache = new WeakMap<Record<Id, Location>, Map<number, Location[]>>();
+// Miejsca pól odkładczych (przed bramami i w buforze). Lokacje są stałe, więc liczymy raz.
+const fieldCache = new WeakMap<Record<Id, Location>, Map<Id, Location[]>>();
 
-/** Miejsca na polu odkładczym przed dokiem WZ, od strony alei głównej (najbliżej kompletatorów). */
-export function fieldSpots(world: WorldState, dockId: Id): Location[] {
-  let byDock = fieldCache.get(world.locations);
-  if (!byDock) {
-    byDock = new Map();
+/** Id pola odkładczego: "WZ-03" (pole przed bramą WZ-03) albo "WB-07" (bufor wysyłkowy). */
+export function fieldIdOf(zone: string, number: number): Id {
+  return `${zone}-${String(number).padStart(2, '0')}`;
+}
+
+/** Numer pola (WZ-03 → 3, WB-07 → 7) i czy to bufor. */
+export function parseFieldId(fieldId: Id): { buffer: boolean; number: number } {
+  const [zone, n] = fieldId.split('-');
+  return { buffer: zone === OUTBOUND_BUFFER_ZONE, number: Number(n) };
+}
+
+/**
+ * Miejsca na polu odkładczym trasy w kolejności zapełniania: pole przed bramą od alei
+ * przeładunkowej (od wjazdu), bufor WB od wschodu (od strony bram).
+ */
+export function fieldSpots(world: WorldState, fieldId: Id): Location[] {
+  let byField = fieldCache.get(world.locations);
+  if (!byField) {
+    byField = new Map();
     for (const l of Object.values(world.locations)) {
-      if (l.type !== 'staging' || l.zone !== OUTBOUND_ZONE) continue;
-      if (!byDock.has(l.aisle)) byDock.set(l.aisle, []);
-      byDock.get(l.aisle)!.push(l);
+      if (l.type !== 'staging' || (l.zone !== OUTBOUND_ZONE && l.zone !== OUTBOUND_BUFFER_ZONE)) continue;
+      const id = fieldIdOf(l.zone, l.aisle);
+      if (!byField.has(id)) byField.set(id, []);
+      byField.get(id)!.push(l);
     }
-    for (const list of byDock.values()) list.sort((p, q) => p.x - q.x || (p.id < q.id ? -1 : 1));
-    fieldCache.set(world.locations, byDock);
+    // Pole przed bramą od strony alei przeładunkowej (x rosnąco), bufor WB od wschodu – bliżej bram,
+    // paleciak przy załadunku ma krócej (3.12, prośba gracza).
+    for (const [id, list] of byField) {
+      const east = parseFieldId(id).buffer ? -1 : 1;
+      list.sort((p, q) => east * (p.x - q.x) || (p.id < q.id ? -1 : 1));
+    }
+    fieldCache.set(world.locations, byField);
   }
-  const dock = world.layout.docks.find((d) => d.id === dockId);
-  return dock ? (byDock.get(dock.number) ?? []) : [];
+  return byField.get(fieldId) ?? [];
 }
 
 /** Pierwsze wolne miejsce na polu trasy (bez palety i bez rezerwacji) albo null, gdy pole pełne. */
-export function chooseFieldSpot(world: WorldState, dockId: Id): Location | null {
-  return fieldSpots(world, dockId).find((l) => l.palletIds.length === 0 && !l.reservedByTaskId && !l.blocked) ?? null;
+export function chooseFieldSpot(world: WorldState, fieldId: Id): Location | null {
+  return fieldSpots(world, fieldId).find((l) => l.palletIds.length === 0 && !l.reservedByTaskId && !l.blocked) ?? null;
 }

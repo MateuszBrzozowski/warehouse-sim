@@ -7,7 +7,7 @@
 
 import { PALLET_BASE_HEIGHT_CM, PALLET_BASE_WEIGHT_KG, type Pallet, type PalletLine, type WorldState } from '../model/types';
 import { Rng } from '../rng';
-import { freeOutboundDocks } from '../systems/yard';
+import { freeOutboundFields } from '../systems/yard';
 import { readClock } from '../time';
 import { cartonLoad, fieldSpots, planPickPallets } from '../wms/picking';
 import { pickFacesOf } from '../wms/putaway';
@@ -49,10 +49,10 @@ function stageDayWave(world: WorldState): void {
   for (const r of routes) {
     world.routes[r.id] = r;
     r.status = 'released';
-    const dock = freeOutboundDocks(world)[0];
-    if (!dock) continue; // doków WZ jest 24, fala ma 6 tras – nie powinno się zdarzyć
-    r.dockId = dock;
-    const spots = fieldSpots(world, dock).filter((l) => l.palletIds.length === 0 && !l.blocked);
+    const field = freeOutboundFields(world)[0];
+    if (!field) continue; // pól przed bramami jest 24 (i 24 w buforze), fala ma 6–24 tras
+    r.fieldId = field;
+    const spots = fieldSpots(world, field).filter((l) => l.palletIds.length === 0 && !l.blocked);
     for (const orderId of r.orderIds) {
       const order = world.orders[orderId];
       for (const l of order.lines) {

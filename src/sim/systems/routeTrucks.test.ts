@@ -49,9 +49,26 @@ describe('TIR-y tras na placu', () => {
     const { route } = addRoute(world, world.time + OUTBOUND_TRUCK_BEFORE_CUTOFF_S + 60, []);
     runUntil(engine, () => route.truck?.stage === 'parked', 1800);
     expect(route.dockId).toBeNull();
-    busy[3].status = 'departed';
+    // Zwalniamy bramę przed polem trasy (automat czeka na swoją), a gdy trasa nie ma pola – dowolną.
+    const own = busy.find((r) => r.dockId === route.fieldId) ?? busy[3];
+    own.status = 'departed';
     runUntil(engine, () => route.truck?.stage === 'docked', 1800);
-    expect(route.dockId).toBe(busy[3].dockId);
+    expect(route.dockId).toBe(own.dockId);
+  });
+
+  it('automat: trasa z polem przed bramą WZ-n czeka na WZ-n, inna wolna brama jej nie wystarcza (3.12)', () => {
+    const { world, engine } = setupOutbound();
+    const busy = fillDocks(world);
+    const { route } = addRoute(world, world.time + OUTBOUND_TRUCK_BEFORE_CUTOFF_S + 60, []);
+    route.status = 'released';
+    route.fieldId = 'WZ-05';
+    busy[0].status = 'departed'; // WZ-01 wolna, ale to nie brama trasy
+    runUntil(engine, () => route.truck?.stage === 'parked', 1800);
+    for (let i = 0; i < 600; i++) engine.step();
+    expect(route.dockId).toBeNull();
+    busy.find((r) => r.dockId === 'WZ-05')!.status = 'departed';
+    runUntil(engine, () => route.truck?.stage === 'docked', 1800);
+    expect(route.dockId).toBe('WZ-05');
   });
 
   it('wczesny TIR nie zajmuje rezerwy dla punktualnych – czeka na zewnątrz i wraca na wezwanie', () => {

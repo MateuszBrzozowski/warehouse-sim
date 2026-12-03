@@ -25,6 +25,7 @@ import {
 import { ORDER_PICKER_SPEC, PALLET_TRUCK_SPEC, PICK_CARTON_SECONDS, PICK_STOP_SECONDS, specFor, type EquipmentSpec } from '../movement/equipment';
 import { buildDrive, forkTravelSeconds, interruptDrive, sampleMotion, shiftPhase, stationaryPhase, truncatePlan } from '../movement/motion';
 import { atHome, blockedCells, COMMIT_S, createTraffic, deadlocks } from '../traffic/traffic';
+import { claimGroups } from '../traffic/claims';
 import { crewReady, manualSeconds } from './staff';
 import { cellsAt, cellsOnPhase, edgesOfCell, type CellId, type CellNet } from '../traffic/cells';
 import { REACH_TRUCK } from '../movement/reachTruck';
@@ -162,6 +163,9 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   // Kto ma pracę w alei – do przyczyny postoju na karcie wózka („aleja A-03 pełna (KP-04, RT-02)”).
   const who = new Map<string, Id[]>();
   const mark = (t: Task) => {
+    // Rozlokowanie bez limitu alei (2.12) – i nie zajmuje miejsca w limicie innym (3.12, gracz:
+    // KP stały, bo aleję „zapełniły” reach trucki z rozlokowaniem, które i tak wjeżdżają bez pytania).
+    if (t.type === 'putaway') return;
     if (t.requires.equipment === 'reachTruck') for (const k of new Set(taskAisles(world, t))) busy.set(k, (busy.get(k) ?? 0) + 1);
     for (const k of new Set(taskAisles(world, t, true))) {
       busyAll.set(k, (busyAll.get(k) ?? 0) + 1);
@@ -361,7 +365,11 @@ function detour(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, bl
   if (!eq.motion || blocked.length === 0) return false;
   const now = world.time;
   const phases = eq.motion.phases;
-  const i = eq.motionIndex;
+  // Postój jest dokładany po sekundzie (traffic.holdAt), więc pod motionIndex leży zwykle kawałek
+  // kończący się właśnie teraz – bierzemy ten, który trwa w chwili przesądzonej (3.12: bez tego
+  // objazd przy kole czekania prawie nigdy nie ruszał i zakleszczenia w buforze WB stały na zawsze).
+  let i = eq.motionIndex;
+  while (phases[i]?.kind === 'wait' && phases[i].end < now + COMMIT_S && phases[i + 1]?.kind === 'wait') i++;
   const cur = phases[i];
   // Objazd zaczyna się po chwili przesądzonej – wózek musi do tego czasu stać.
   if (!cur || cur.kind !== 'wait' || cur.end < now + COMMIT_S) return false;
@@ -377,7 +385,14 @@ function detour(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, bl
   if (!from) return false;
   const start = now + COMMIT_S + DETOUR_PAUSE_S;
   const nd = buildDrive(graph, from.path, start, drive.loaded, drive.forkFrom, from.start, specFor(eq.type), from.heading);
-  if (!nd || cellsOnPhase(net, nd).some((v) => blocked.includes(v.cell))) return false;
+  if (!nd) return false;
+  const visits = cellsOnPhase(net, nd);
+  if (visits.some((v) => blocked.includes(v.cell))) return false;
+  // Objazd, którego pierwsza grupa odcinków jest zajęta przez inny wózek, nic nie da – wózek stanąłby
+  // w nowym kole i co kilka sekund brał objazd z powrotem (3.12, seed 11: dwa wózki czołowo w pasie WB,
+  // a objazd zawsze brał ten o niższym numerze). Wtedy próbuje następny wózek z koła.
+  const holder = world.traffic?.holder ?? {};
+  if ((claimGroups(net, visits)[0] ?? []).some((v) => holder[v.cell] !== undefined && holder[v.cell] !== eq.id)) return false;
   nd.event = drive.event;
   nd.locationId = drive.locationId;
   const shift = nd.end - drive.end;

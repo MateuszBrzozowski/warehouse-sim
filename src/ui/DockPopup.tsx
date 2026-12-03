@@ -2,7 +2,7 @@
 // to, co zakładka „Plac” ma dla tego jednego doku – kto stoi, co czeka na polecenie, paleciaki,
 // kontrola, rozlokowanie z bufora, dokumenty – a przy wolnym doku: kogo można pod niego podstawić.
 
-import { useEffect } from 'react';
+import { useCallback } from 'react';
 import type { Id, InboundAppointment, Pallet, Route, YardTruck } from '../sim/model/types';
 import { putawayRating } from '../sim/wms/putaway';
 import { truckPlate } from '../sim/plates';
@@ -11,6 +11,8 @@ import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { DocksPanel } from './DocksPanel';
 import { dockTurnOf, freeDockIds, seriesHint } from './dockUtils';
+import { MapPopup } from './MapPopup';
+import { mapAnchor } from '../render/mapAnchor';
 
 const WIDTH = 400;
 const hhmm = (t: number) => formatClock(t).slice(0, 5);
@@ -19,6 +21,11 @@ type Candidate = { id: Id; truck: YardTruck; label: string; send: () => void };
 
 export function DockPopup() {
   const popup = useSelectionStore((s) => s.dockPopup);
+  // Inny dok – nowe okienko (przesunięcie gracza dotyczy jednego doku).
+  return popup ? <DockPopupFor key={popup.dockId} dockId={popup.dockId} /> : null;
+}
+
+function DockPopupFor({ dockId }: { dockId: Id }) {
   const close = useSelectionStore((s) => s.closeDockPopup);
   const world = useSimStore((s) => s.world);
   const snapshot = useSimStore((s) => s.snapshot);
@@ -29,17 +36,10 @@ export function DockPopup() {
   const sendRouteTruck = useSimStore((s) => s.sendRouteTruck);
   const setDockOpen = useSimStore((s) => s.setDockOpen);
 
-  useEffect(() => {
-    if (!popup) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [popup, close]);
+  const dock = world?.layout.docks.find((d) => d.id === dockId);
+  const anchor = useCallback(() => (dock ? mapAnchor.toScreen(dock.x + dock.w / 2, dock.y + dock.h / 2) : null), [dock]);
 
-  if (!popup || !world || !snapshot) return null;
-  const dock = world.layout.docks.find((d) => d.id === popup.dockId);
+  if (!world || !snapshot) return null;
   if (!dock) return null;
   const inbound = dock.kind === 'inbound';
   const closed = snapshot.closedDocks.includes(dock.id);
@@ -60,16 +60,14 @@ export function DockPopup() {
         send: () => (a.truck!.stage === 'gate' ? gateSend(a.id, { kind: 'dock', dockId: dock.id }) : assignDock(a.id, dock.id)),
       }));
   } else if (!closed && !inbound) {
-    // Dok trasy puszczonej (jej pole) – tylko jej TIR; wolny dok – TIR-y tras jeszcze bez doku.
-    // Pole trzyma jedna trasa; załadowana (pole oddane) może jeszcze stać pod dokiem z dokumentami.
-    const owner = routes.find((r) => r.status !== 'departed' && r.dockId === dock.id && !r.fieldReleased);
-    const list = owner ? [owner] : free.outbound.includes(dock.id) ? routes.filter((r) => r.status !== 'departed' && !r.dockId) : [];
+    // Wolna brama – TIR-y tras jeszcze bez bramy (pole trasy może być przed inną bramą albo w buforze).
+    const list = free.outbound.includes(dock.id) ? routes.filter((r) => r.status !== 'departed' && !r.dockId) : [];
     candidates = list
       .filter((r) => waiting(r.truck))
       .map((r: Route) => ({
         id: r.id,
         truck: r.truck!,
-        label: `Trasa ${r.id} ${r.name} · cut-off ${hhmm(r.cutoff)}`,
+        label: `Trasa ${r.id} ${r.name} · cut-off ${hhmm(r.cutoff)}${r.fieldId ? ` · pole ${r.fieldId}` : ''}`,
         send: () => (r.truck!.stage === 'gate' ? gateSend(r.id, { kind: 'dock', dockId: dock.id }) : sendRouteTruck(r.id, dock.id)),
       }));
   }
@@ -97,15 +95,15 @@ export function DockPopup() {
   const onTrailer = atRamp ? (a: InboundAppointment) => (a.status === 'atDock' ? a.expected.reduce((n, e) => n + e.pallets, 0) : (world.locations[dock.id]?.palletIds.length ?? 0)) : null;
   const turn = inbound ? dockTurnOf(world, snapshot, appointments, dock.id) : null;
 
-  // Okienko przy doku, ale w granicach planu.
-  const host = document.querySelector('.hall-view')?.getBoundingClientRect();
-  const left = Math.max(8, Math.min(popup.x + 16, (host?.width ?? 1200) - WIDTH - 8));
-  const top = Math.max(8, Math.min(popup.y - 40, (host?.height ?? 800) - 200));
-
   return (
-    <div className="dock-popup inbound-tab yard-tab" style={{ left, top, width: WIDTH }} role="dialog" aria-label={`Dok ${dock.id}`}>
-      <header className={`dock-popup-head ${inbound ? 'docks-pz' : 'docks-wz'}`}>
-        <div>
+    <MapPopup
+      anchor={anchor}
+      width={WIDTH}
+      label={`Dok ${dock.id}`}
+      headClassName={inbound ? 'docks-pz' : 'docks-wz'}
+      onClose={close}
+      head={
+        <>
           <div className="dock-popup-title">Dok {dock.id}</div>
           <div className="dock-popup-sub">
             {inbound ? 'przyjęcia (PZ)' : 'wysyłki (WZ)'}
@@ -118,13 +116,9 @@ export function DockPopup() {
               {turn ? ` · kolejka: ${turn.id}` : ''}
             </div>
           )}
-        </div>
-        <button type="button" className="dock-popup-close" onClick={close} title="Zamknij (Esc)">
-          ×
-        </button>
-      </header>
-
-      <div className="dock-popup-body">
+        </>
+      }
+    >
         <div className="dock-popup-actions">
           <button type="button" onClick={() => setDockOpen(dock.id, closed)} title={closed ? 'Dok znowu przyjmuje TIR-y' : 'Obecny TIR zostaje obsłużony, nowy nie podjedzie'}>
             {closed ? 'Otwórz dok' : 'Zamknij dok'}
@@ -168,8 +162,7 @@ export function DockPopup() {
             </ul>
           </section>
         ) : null}
-      </div>
-    </div>
+    </MapPopup>
   );
 }
 

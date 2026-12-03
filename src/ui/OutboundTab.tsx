@@ -79,27 +79,26 @@ const SHORT_TITLE = 'Kompletator zastał na półce za mało kartonów. Reach tr
  */
 const fieldSpotIds = new WeakMap<SimWorldData['layout'], Map<string, string[]>>();
 
-function fieldSpotsOf(world: SimWorldData, dockId: string): string[] {
-  let byDock = fieldSpotIds.get(world.layout);
-  if (!byDock) {
-    byDock = new Map();
-    const dockOfAisle = new Map(world.layout.docks.filter((d) => d.kind === 'outbound').map((d) => [d.number, d.id]));
+function fieldSpotsOf(world: SimWorldData, fieldId: string): string[] {
+  let byField = fieldSpotIds.get(world.layout);
+  if (!byField) {
+    byField = new Map();
     for (const l of Object.values(world.locations)) {
-      const id = l.type === 'staging' ? dockOfAisle.get(l.aisle) : undefined;
-      if (!id) continue;
-      if (!byDock.has(id)) byDock.set(id, []);
-      byDock.get(id)!.push(l.id);
+      if (l.type !== 'staging') continue;
+      const id = `${l.zone}-${String(l.aisle).padStart(2, '0')}`; // "WZ-03" przed bramą, "WB-07" w buforze
+      if (!byField.has(id)) byField.set(id, []);
+      byField.get(id)!.push(l.id);
     }
-    fieldSpotIds.set(world.layout, byDock);
+    fieldSpotIds.set(world.layout, byField);
   }
-  return byDock.get(dockId) ?? [];
+  return byField.get(fieldId) ?? [];
 }
 
-/** Palety stojące na polu odkładczym przed dokiem trasy. */
+/** Palety stojące na polu odkładczym trasy (przed bramą albo w buforze). */
 function palletsOnField(route: Route, world: SimWorldData): number {
-  if (!route.dockId) return 0;
+  if (!route.fieldId) return 0;
   let n = 0;
-  for (const id of fieldSpotsOf(world, route.dockId)) n += world.locations[id]?.palletIds.length ?? 0;
+  for (const id of fieldSpotsOf(world, route.fieldId)) n += world.locations[id]?.palletIds.length ?? 0;
   return n;
 }
 
@@ -193,8 +192,11 @@ export function OutboundTab() {
 
   const show = (r: Route) => {
     setOpenRouteId(openRouteId === r.id ? null : r.id);
+    // Pokaż pole trasy (przed bramą albo w buforze), a bez pola – bramę jej TIR-a.
+    const spot = r.fieldId ? world.locations[fieldSpotsOf(world, r.fieldId)[0]] : undefined;
     const dock = r.dockId ? world.layout.docks.find((d) => d.id === r.dockId) : undefined;
-    if (dock) focusPoint(dock.x - 15, dock.y + dock.h / 2);
+    if (spot) focusPoint(spot.x + 6, spot.y);
+    else if (dock) focusPoint(dock.x - 15, dock.y + dock.h / 2);
   };
 
   return (
@@ -314,8 +316,8 @@ function WaveItem({
   };
   const allRoutes = useSimStore((s) => s.routes);
   const closedDocks = useSimStore((s) => s.snapshot?.closedDocks ?? NO_QUEUE);
-  const assignRouteDock = useSimStore((s) => s.assignRouteDock);
-  // Wolne doki WZ (jak u dyspozytora): otwarte i bez trasy w toku.
+  const sendRouteTruck = useSimStore((s) => s.sendRouteTruck);
+  // Wolne bramy WZ (jak u dyspozytora): otwarte i bez TIR-a trasy w toku.
   const held = new Set(allRoutes.flatMap((r) => (r.status !== 'departed' && r.dockId ? [r.dockId] : [])));
   const freeDocks = world.layout.docks
     .filter((d) => d.kind === 'outbound' && !held.has(d.id) && !closedDocks.includes(d.id))
@@ -382,15 +384,21 @@ function WaveItem({
                   </span>
                   <span className="row muted">
                     cut-off {hhmm(r.cutoff)} · {os.length} {plural(os.length, 'sklep', 'sklepy', 'sklepów')}
+                    {r.fieldId && r.status !== 'departed' && (
+                      <>
+                        {' '}
+                        · pole {r.fieldId}{r.fieldId.startsWith('WB') ? ' (bufor)' : ''}, na polu {palletsOnField(r, world)} pal.
+                      </>
+                    )}
                     {r.dockId && (
                       <>
                         {' '}
-                        · dok {r.dockId}, na polu {palletsOnField(r, world)} pal.
+                        · brama {r.dockId}
                         {r.status === 'released' && r.truck?.stage === 'docked' && <>, na naczepie {world.locations[r.dockId]?.palletIds.length ?? 0}</>}
                         {r.status === 'departed' && r.loadedPallets !== undefined && <>, pojechało {r.loadedPallets} pal.</>}
                       </>
                     )}
-                    {r.status === 'released' && !r.dockId && <span className="late"> · czeka na dok</span>}
+                    {r.status === 'released' && !r.fieldId && <span className="late"> · czeka na pole odkładcze</span>}
                     {r.status === 'released' && t.picked + t.noStock >= t.cartons && <span className="ok"> · skompletowana</span>}
                     {r.status === 'released' && t.picked + t.noStock < t.cartons && forecast.routes[r.id] && (
                       <FinishAt at={forecast.routes[r.id].finishAt} deadline={pickDeadline(r)} />
@@ -470,12 +478,12 @@ function WaveItem({
                     {r.paused ? 'Wznów kompletację' : 'Wstrzymaj kompletację'}
                   </button>
                 )}
-                {openRouteId === r.id && !r.dockId && (r.status === 'released' || (r.status === 'planned' && r.truck)) && (
+                {openRouteId === r.id && !r.dockId && r.truck?.stage === 'parked' && (
                   <div className="assign">
-                    <span>Podstaw pod dok:</span>
-                    {freeDocks.length === 0 && <span className="muted">wszystkie doki WZ są zajęte</span>}
+                    <span>Podstaw TIR-a pod bramę:</span>
+                    {freeDocks.length === 0 && <span className="muted">wszystkie bramy WZ są zajęte</span>}
                     {freeDocks.map((id) => (
-                      <button key={id} type="button" onClick={() => assignRouteDock(r.id, id)}>
+                      <button key={id} type="button" onClick={() => sendRouteTruck(r.id, id)}>
                         {id.slice(3)}
                       </button>
                     ))}

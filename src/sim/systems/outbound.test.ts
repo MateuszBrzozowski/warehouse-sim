@@ -19,7 +19,7 @@ describe('fale i trasy', () => {
     runUntil(engine, () => wave.status === 'released', 60);
     expect(world.time).toBeGreaterThanOrEqual(wave.releaseAt);
     expect(route.status).toBe('released');
-    expect(route.dockId).toMatch(/^WZ-\d\d$/);
+    expect(route.fieldId).toMatch(/^WZ-\d\d$/);
     expect(order.status).toBe('picking'); // trasa ma dok, więc od razu ma zadania kompletacji
   });
 
@@ -34,8 +34,8 @@ describe('fale i trasy', () => {
     expect(wave.status).toBe('released');
     setWaveMode(world, 'auto');
     expect(releaseWave(world, early.wave.id, engine.changes).ok).toBe(true);
-    expect(early.route.dockId).not.toBeNull();
-    expect(early.route.dockId).not.toBe(route.dockId);
+    expect(early.route.fieldId).not.toBeNull();
+    expect(early.route.fieldId).not.toBe(route.fieldId);
     expect(releaseWave(world, wave.id, engine.changes)).toMatchObject({ ok: false });
   });
 
@@ -52,7 +52,7 @@ describe('fale i trasy', () => {
 
     expect(releaseRoute(world, second.route.id, engine.changes).ok).toBe(true);
     expect(second.route.status).toBe('released');
-    expect(second.route.dockId).not.toBeNull();
+    expect(second.route.fieldId).not.toBeNull();
     expect(first.route.status).toBe('planned');
     expect(wave.status).toBe('planned'); // reszta fali czeka
     expect(releaseRoute(world, second.route.id, engine.changes)).toMatchObject({ ok: false });
@@ -86,26 +86,47 @@ describe('fale i trasy', () => {
     expect(wave.status).toBe('released');
   });
 
-  it('każda puszczona trasa ma własny dok; gdy wszystkie zajęte, trasa czeka na zwolniony dok', () => {
+  it('każda puszczona trasa ma własne pole: najpierw przed bramami, potem bufor; gdy wszystkie zajęte, czeka na zwolnione', () => {
     const { world, engine } = setupOutbound();
-    const routes = Array.from({ length: 25 }, (_, i) => addRoute(world, world.time + 3 * 3600 + 600 + i * 60, [], world.time).route);
+    const routes = Array.from({ length: 49 }, (_, i) => addRoute(world, world.time + 3 * 3600 + 600 + i * 60, [], world.time).route);
     engine.step();
-    const docks = routes.map((r) => r.dockId).filter((d) => d !== null);
-    expect(docks).toHaveLength(24);
-    expect(new Set(docks).size).toBe(24);
-    expect(routes[24].dockId).toBeNull();
-    expect(engine.changes.takeNotices().some((n) => n.includes(routes[24].id))).toBe(true);
-    // Pierwsza trasa (bez kartonów – od razu skompletowana) odjeżdża, gdy jej TIR stanie pod dokiem, i zwalnia dok.
+    const fields = routes.map((r) => r.fieldId).filter((d): d is string => !!d);
+    expect(fields).toHaveLength(48);
+    expect(new Set(fields).size).toBe(48);
+    // Najbliższy cut-off dostaje pola przed bramami (krótki załadunek), dalsze – bufor.
+    expect(fields.slice(0, 24).every((f) => f.startsWith('WZ-'))).toBe(true);
+    expect(fields.slice(24).every((f) => f.startsWith('WB-'))).toBe(true);
+    expect(routes.every((r) => r.dockId === null)).toBe(true); // bramę dostaje dopiero TIR
+    expect(routes[48].fieldId ?? null).toBeNull();
+    expect(engine.changes.takeNotices().some((n) => n.includes(routes[48].id))).toBe(true);
+    // Pierwsza trasa (bez kartonów – od razu skompletowana) odjeżdża, gdy jej TIR stanie pod bramą, i oddaje pole.
     runUntil(engine, () => routes[0].status === 'departed', 4 * 3600);
     engine.step();
-    expect(routes[24].dockId).toBe(routes[0].dockId);
+    expect(routes[48].fieldId).toBe(routes[0].fieldId);
+  });
+
+  it('TIR trasy z pola w buforze dostaje wolną bramę na wysokości pola, a paleciak ładuje z bufora', () => {
+    const { world, engine } = setupOutbound(true);
+    const sku = pickableSku(world);
+    // 24 trasy zajmują pola przed bramami (wyjazd dużo później), 25. trafia do bufora.
+    for (let i = 0; i < 24; i++) addRoute(world, world.time + 12 * 3600 + i * 60, [], world.time);
+    engine.step();
+    const { route, order } = addRoute(world, world.time + 2 * 3600, [{ skuId: sku, cartons: 5 }], world.time);
+    engine.step();
+    expect(route.fieldId).toMatch(/^WB-\d\d$/);
+    runUntil(engine, () => order.status === 'picked', 3600);
+    runUntil(engine, () => route.truck?.stage === 'docked', 3 * 3600);
+    const n = Number(route.fieldId!.slice(3));
+    expect(route.dockId).toBe(`WZ-${String(n).padStart(2, '0')}`); // brama przed polem WZ-n jest wolna (pole zajęte, brama nie)
+    runUntil(engine, () => route.status === 'departed', 2 * 3600);
+    expect(route.loadedPallets).toBeGreaterThan(0);
   });
 
   it('TIR trasy: godzinę przed cut-off przez portiernię, drogą pod halą pod dok; skompletowana trasa odjeżdża sama, przed cut-off', () => {
     const { world, engine } = setupOutbound();
     const { route } = addRoute(world, world.time + 2 * 3600, [], world.time);
     engine.step();
-    expect(route.dockId).not.toBeNull();
+    expect(route.fieldId).not.toBeNull();
     expect(route.truck ?? null).toBeNull(); // jeszcze za wcześnie
     runUntil(engine, () => !!route.truck, 2 * 3600);
     expect(world.time).toBeGreaterThanOrEqual(route.cutoff - OUTBOUND_TRUCK_BEFORE_CUTOFF_S);
@@ -142,7 +163,7 @@ describe('fale i trasy', () => {
     const { wave, route, order } = addRoute(world, world.time + 3 * 3600 + 60, [{ skuId: sku, cartons: 10 }], world.time);
     engine.step();
     // Na polu trasy stoi jedna skompletowana paleta wysyłkowa.
-    const spot = fieldSpots(world, route.dockId!)[0];
+    const spot = fieldSpots(world, route.fieldId!)[0];
     world.pallets['TEST-1'] = {
       id: 'TEST-1',
       skuId: null,
@@ -224,7 +245,7 @@ describe('kompletacja w fali', () => {
     // Paleta przechodzi przez podstrefy: dalsze części czekają w `legs`.
     const planned = tasks.flatMap((t) => [...t.picks!, ...(t.legs ?? []).flatMap((l) => l.picks)]).reduce((s, p) => s + p.cartons, 0);
     expect(planned).toBe(10 + 11 + 12);
-    const field = new Set(fieldSpots(world, route.dockId!).map((l) => l.id));
+    const field = new Set(fieldSpots(world, route.fieldId!).map((l) => l.id));
     const spotOf = (t: (typeof tasks)[number]) => t.fieldSpotId ?? t.toLocationId!;
     expect(tasks.every((t) => field.has(spotOf(t)) && world.locations[spotOf(t)].reservedByTaskId === t.id)).toBe(true);
     expect(order.status).toBe('picking');
@@ -238,7 +259,7 @@ describe('kompletacja w fali', () => {
     const { route, order } = addRoute(world, world.time + 4 * 3600, lines, world.time);
     runUntil(engine, () => order.status === 'picked', 3600);
     expect(order.lines.map((l) => l.picked)).toEqual([6, 6]);
-    const onField = fieldSpots(world, route.dockId!).flatMap((l) => l.palletIds);
+    const onField = fieldSpots(world, route.fieldId!).flatMap((l) => l.palletIds);
     expect(onField.length).toBeGreaterThan(0);
     expect(onField.every((id) => world.pallets[id].status === 'outbound')).toBe(true);
   });
@@ -267,7 +288,7 @@ describe('kompletacja w fali', () => {
     const stock = world.pallets[loc.palletIds[0]];
     stock.lines = [{ ...stock.lines[0], cartons: 1 }];
     const { route, order } = addRoute(world, world.time + 4 * 3600, [{ skuId: sku, cartons: 5 }], world.time);
-    const onField = () => fieldSpots(world, route.dockId!).flatMap((l) => l.palletIds);
+    const onField = () => fieldSpots(world, route.fieldId!).flatMap((l) => l.palletIds);
     runUntil(engine, () => order.lines[0].short === 4 && onField().length === 1 && !Object.values(world.tasks).some((t) => t.orderId === order.id), 3600);
     const [palletId] = onField();
     stock.lines = [{ ...stock.lines[0] ?? { skuId: sku, batch: 'X', bestBefore: '2027-12-31' }, cartons: 40 }];
@@ -417,7 +438,7 @@ describe('pełna paleta z rezerwy', () => {
     expect(tasks[0]).toMatchObject({ type: 'fullPallet', requires: { equipment: 'reachTruck' } });
     runUntil(engine, () => order.status === 'picked', 3600);
     expect(order.lines[0].picked).toBe(n);
-    const onField = fieldSpots(world, route.dockId!).flatMap((l) => l.palletIds);
+    const onField = fieldSpots(world, route.fieldId!).flatMap((l) => l.palletIds);
     expect(onField).toHaveLength(1);
     expect(world.pallets[onField[0]]).toMatchObject({ skuId: sku, status: 'outbound' });
   });

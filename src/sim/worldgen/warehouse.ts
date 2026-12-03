@@ -4,7 +4,7 @@
 import { handoverZone, PICK_SUBZONES } from '../wms/pickZones';
 import type { Dock, DriveLane, Id, Layout, Location, RackBay, YardLayout } from '../model/types';
 import { columnNumber, formatAddress, formatBayId } from './address';
-import { aislePitch, type RackBlockConfig, type WarehouseConfig } from './config';
+import { aislePitch, type DockLaneConfig, type RackBlockConfig, type WarehouseConfig } from './config';
 
 export interface GeneratedWarehouse {
   layout: Layout;
@@ -24,6 +24,7 @@ export function generateWarehouse(config: WarehouseConfig): GeneratedWarehouse {
   for (const dock of docks) {
     generateDockLane(config, dock, bays, locations, lanes);
   }
+  generateOutboundBuffer(config, docks, bays, locations, lanes);
 
   return {
     layout: {
@@ -208,6 +209,31 @@ export const INBOUND_ZONE = 'PZ';
 /** Strefa adresowa pól odkładczych wysyłek: "WZ-03-005-0-2" = dok 3, gniazdo 5, pozycja 2. */
 export const OUTBOUND_ZONE = 'WZ';
 
+/** Strefa adresowa bufora wysyłkowego: "WB-07-005-0-2" = pole bufora 7, gniazdo 5, pozycja 2. */
+export const OUTBOUND_BUFFER_ZONE = 'WB';
+
+/**
+ * Bufor wysyłkowy (3.12): pola bez bramy, na wysokości kolejnych bram WZ (pole WB-n leży na
+ * przedłużeniu pasa bramy WZ-n, za aleją przeładunkową). Pas przelotowy, jeden tor – od prawej
+ * alei głównej (kompletator od strefy A) do alei przeładunkowej (paleciak w stronę bram).
+ */
+function generateOutboundBuffer(
+  c: WarehouseConfig,
+  docks: Dock[],
+  bays: Record<Id, RackBay>,
+  locations: Record<Id, Location>,
+  lanes: DriveLane[],
+): void {
+  const b = c.outboundBuffer;
+  const outbound = docks.filter((d) => d.kind === 'outbound').sort((p, q) => p.number - q.number);
+  for (const dock of outbound.slice(0, b.count)) {
+    const laneY = dock.y + dock.h / 2;
+    const id = `${OUTBOUND_BUFFER_ZONE}-${String(dock.number).padStart(2, '0')}`;
+    lanes.push({ id: `obuffer-${id}`, kind: 'main', x1: b.laneX2, y1: laneY, x2: b.throughX, y2: laneY, singleTrack: true });
+    floorSpots(c, b, OUTBOUND_BUFFER_ZONE, dock.number, laneY, false, bays, locations);
+  }
+}
+
 /**
  * Pas na wprost doku: alejka od alei głównej do rampy i miejsca na palety na podłodze
  * po obu stronach (gniazda z jednym poziomem). Przy doku przyjęć to bufor (do tego naczepa
@@ -235,55 +261,7 @@ function generateDockLane(
       : { id: `staging-${dock.id}`, kind: 'main', x1: b.laneX2, y1: laneY, x2: dock.x, y2: laneY, singleTrack: true },
   );
 
-  const positionWidth = b.bayWidth / c.positionsPerBay;
-  const rows = [
-    { side: 'left' as const, y: laneY - c.dockPitch / 2 },
-    { side: 'right' as const, y: laneY + c.dockPitch / 2 - b.spotDepth },
-  ];
-  for (const row of rows) {
-    for (let k = 1; k <= b.baysPerSide; k++) {
-      const column = columnNumber(row.side, k);
-      const bayAddr = { zone, aisle: dock.number, column };
-      // Gniazdo 1 przy rampie: przy przyjęciach w prawo od ściany, przy wysyłkach w lewo.
-      const x = inbound ? b.x + (k - 1) * b.bayWidth : b.x - k * b.bayWidth;
-      const bay: RackBay = {
-        id: formatBayId(bayAddr),
-        zone,
-        aisle: dock.number,
-        side: row.side,
-        column,
-        x,
-        y: row.y,
-        w: b.bayWidth,
-        h: b.spotDepth,
-        locationIds: [],
-        accessX: x + b.bayWidth / 2,
-        accessY: laneY,
-      };
-      for (let position = 1; position <= c.positionsPerBay; position++) {
-        const id = formatAddress({ ...bayAddr, level: 0, position });
-        locations[id] = {
-          id,
-          zone,
-          aisle: dock.number,
-          column,
-          level: 0,
-          position,
-          type: inbound ? 'buffer' : 'staging',
-          maxHeightCm: b.maxHeightCm,
-          maxWeightKg: b.maxWeightKg,
-          beamHeightCm: 0,
-          x: x + (position - 0.5) * positionWidth,
-          y: row.y + b.spotDepth / 2,
-          palletIds: [],
-          reservedByTaskId: null,
-          blocked: false,
-        };
-        bay.locationIds.push(id);
-      }
-      bays[bay.id] = bay;
-    }
-  }
+  floorSpots(c, b, zone, dock.number, laneY, inbound, bays, locations);
   // Naczepa stoi za ścianą hali, wózek podjeżdża do krawędzi rampy: przy przyjęciach paleciak
   // zdejmuje z niej palety, przy wysyłkach – ładuje na nią palety z pola trasy.
   locations[dock.id] = {
@@ -305,6 +283,68 @@ function generateDockLane(
     reservedByTaskId: null,
     blocked: false,
   };
+}
+
+/** Miejsca na palety na podłodze po obu stronach pasa (gniazda z jednym poziomem): bufor przyjęć, pole przed bramą, bufor wysyłkowy. */
+function floorSpots(
+  c: WarehouseConfig,
+  b: DockLaneConfig,
+  zone: string,
+  number: number,
+  laneY: number,
+  inbound: boolean,
+  bays: Record<Id, RackBay>,
+  locations: Record<Id, Location>,
+): void {
+  const positionWidth = b.bayWidth / c.positionsPerBay;
+  const rows = [
+    { side: 'left' as const, y: laneY - c.dockPitch / 2 },
+    { side: 'right' as const, y: laneY + c.dockPitch / 2 - b.spotDepth },
+  ];
+  for (const row of rows) {
+    for (let k = 1; k <= b.baysPerSide; k++) {
+      const column = columnNumber(row.side, k);
+      const bayAddr = { zone, aisle: number, column };
+      // Gniazdo 1 przy rampie: przy przyjęciach w prawo od ściany, przy wysyłkach w lewo.
+      const x = inbound ? b.x + (k - 1) * b.bayWidth : b.x - k * b.bayWidth;
+      const bay: RackBay = {
+        id: formatBayId(bayAddr),
+        zone,
+        aisle: number,
+        side: row.side,
+        column,
+        x,
+        y: row.y,
+        w: b.bayWidth,
+        h: b.spotDepth,
+        locationIds: [],
+        accessX: x + b.bayWidth / 2,
+        accessY: laneY,
+      };
+      for (let position = 1; position <= c.positionsPerBay; position++) {
+        const id = formatAddress({ ...bayAddr, level: 0, position });
+        locations[id] = {
+          id,
+          zone,
+          aisle: number,
+          column,
+          level: 0,
+          position,
+          type: inbound ? 'buffer' : 'staging',
+          maxHeightCm: b.maxHeightCm,
+          maxWeightKg: b.maxWeightKg,
+          beamHeightCm: 0,
+          x: x + (position - 0.5) * positionWidth,
+          y: row.y + b.spotDepth / 2,
+          palletIds: [],
+          reservedByTaskId: null,
+          blocked: false,
+        };
+        bay.locationIds.push(id);
+      }
+      bays[bay.id] = bay;
+    }
+  }
 }
 
 function generateDocks(c: WarehouseConfig): Dock[] {

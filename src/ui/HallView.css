@@ -349,3 +349,25 @@
 .dock-popup .dock-popup-candidates .row {
   justify-content: flex-start;
 }
+
+/* Okienka przypięte do mapy (dok, TIR): nagłówkiem można je przesunąć. */
+.dock-popup-head.is-draggable {
+  cursor: move;
+  user-select: none;
+  touch-action: none;
+}
+
+.truck-popup-card {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.truck-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
