@@ -76,7 +76,8 @@ function overtake(world: WorldState, graph: Graph, net: CellNet, st: TrafficStat
   if (!cur || cur.kind !== 'wait') return false;
   // Czekanie to ciąg krótkich postojów jeden za drugim – liczymy od pierwszego.
   let since = cur.start;
-  for (let b = i - 1; b >= 0 && phases[b].kind === 'wait' && Math.abs(phases[b].end - since) < 1e-6; b--) since = phases[b].start;
+  // Wystarczy dojść do OVERTAKE_AFTER_S wstecz – dalej nie trzeba (długie czekanie = długi ciąg).
+  for (let b = i - 1; b >= 0 && since > now - OVERTAKE_AFTER_S && phases[b].kind === 'wait' && Math.abs(phases[b].end - since) < 1e-6; b--) since = phases[b].start;
   if (since > now - OVERTAKE_AFTER_S) return false;
   let d = i;
   while (phases[d]?.kind === 'wait') d++;

@@ -135,8 +135,12 @@ export function planGroups(net: CellNet, eq: Equipment, now: number): { route: G
 /** Postój w planie w chwili `at` (≥ chwili przesądzonej); trwający już postój wydłużamy. */
 function holdAt(eq: Equipment, at: number, why: { aisleKey?: string; waitFor?: string }): void {
   const phases = eq.motion!.phases;
-  const idx = phases.findIndex((p, i) => i >= eq.motionIndex && at < p.end);
+  let idx = phases.findIndex((p, i) => i >= eq.motionIndex && at < p.end);
   if (idx < 0) return;
+  // Postój, który kończy się dokładnie w `at`, wydłużamy zamiast doklejać za nim nowy (4.12):
+  // inaczej długie czekanie to tysiące jednosekundowych postojów i każdy krok przegląda je wszystkie.
+  const prev = phases[idx - 1];
+  if (idx - 1 >= eq.motionIndex && prev?.kind === 'wait' && Math.abs(prev.end - at) < 1e-6) idx--;
   const p = phases[idx];
   if (p.kind === 'wait' && p.start <= at) {
     const longer = retimeWait(phases, idx, Math.max(p.end, at + WAIT_S));
