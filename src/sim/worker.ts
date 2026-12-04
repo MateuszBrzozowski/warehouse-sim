@@ -13,7 +13,7 @@ import { pickForecast, type PickForecast } from './wms/pickForecast';
 import { createDemoSystem } from './systems/demo';
 import { createEconomySystem, economySummary } from './economy/ledger';
 import { createInboundSystem, holdUnload, resumeUnload, setInboundWindows, startCheck, startUnload, stopUnload } from './systems/inbound';
-import { assignRouteDock, createOutboundSystem, departNow, releaseRoute, releaseWave, setRoutePaused, setWaveMode, startLoad, stopLoad } from './systems/outbound';
+import { assignRouteDock, createOutboundSystem, departNow, releaseRoute, releaseWave, setPickAhead, setRoutePaused, setWaveMode, DEFAULT_PICK_AHEAD, startLoad, stopLoad } from './systems/outbound';
 import { movePaperwork, prioritizePaperwork, startPaperwork } from './systems/paperwork';
 import { createReplenishmentSystem, setPickFaces, setPickThresholds } from './systems/replenishment';
 import { assignOperator, createStaffSystem, dismissWorker, hireCandidate, moveWorkerShift, officeDesks, orderAgency } from './systems/staff';
@@ -107,6 +107,7 @@ function snapshot(e: Engine): SimSnapshot {
     routes: Object.values(e.world.routes),
     orders: summarizeOrders(e.world),
     waveMode: e.world.waveMode,
+    pickAhead: e.world.pickAhead ?? DEFAULT_PICK_AHEAD,
     paperworkQueue: [...(e.world.paperworkQueue ?? [])],
     changes: e.changes.take(e.world),
   };
@@ -200,7 +201,7 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
         world.gateMode = 'parkAll'; // start: portier wpuszcza wszystkich na parking (gracz może przełączyć na „ręcznie”)
         world.dispatchMode = 'manual';
         world.manual = { palletTrucks: true, check: true, paperwork: true, putaway: true, replenish: true, picking: true, crew: true };
-        world.waveMode = 'manual';
+        world.waveMode = 'onTime'; // WMS puszcza trasy na czas; gracz zmienia limit albo przechodzi na ręczne
       }
       const graph = buildLayoutGraph(world.layout);
       // Kolejność podsystemów: zdarzenia i WMS (przyjęcia, wysyłki, uzupełnianie, demo tworzą zadania) → wózki → ekonomia.
@@ -424,6 +425,9 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
     }
     case 'setWaveMode':
       if (engine) setWaveMode(engine.world, cmd.mode);
+      break;
+    case 'setPickAhead':
+      if (engine) setPickAhead(engine.world, cmd.routes);
       break;
     case 'setPickZone': {
       if (!engine) break;

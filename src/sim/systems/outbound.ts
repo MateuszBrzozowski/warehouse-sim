@@ -48,6 +48,7 @@ export function createOutboundSystem(config: OutboundConfig = DEFAULT_OUTBOUND_C
       if (w.status !== 'planned' || w.releaseAt > world.time) continue;
       if (world.waveMode === 'auto' || w.releaseAt < GAME_START_TIME) releaseWave(world, w.id, ctx.changes);
     }
+    if (world.waveMode === 'onTime') releaseOnTime(world, ctx.changes);
     assignFields(world, ctx.changes, warnedNoDock);
     const active = activeTasksByOrder(world);
     const topUp = world.time % TOP_UP_EVERY_SECONDS === 0;
@@ -245,6 +246,53 @@ export function assignRouteDock(world: WorldState, routeId: Id, dockId: Id): Com
 
 export function setWaveMode(world: WorldState, mode: WorldState['waveMode']): void {
   world.waveMode = mode;
+}
+
+/** Tryb „na czas”: domyślnie najwyżej tyle tras naraz w kompletacji (pomiar 3.12: 12 lepsze niż 20 i 28). */
+export const DEFAULT_PICK_AHEAD = 12;
+export const MAX_PICK_AHEAD = 48;
+
+export function setPickAhead(world: WorldState, routes: number): void {
+  world.pickAhead = Math.max(1, Math.min(MAX_PICK_AHEAD, Math.round(routes)));
+}
+
+/**
+ * Trasa w kompletacji (do limitu „na czas”): puszczona, bez dokumentów i z zamówieniem, które
+ * jeszcze nie jest skompletowane. Wstrzymana też się liczy – gracz ją tylko zatrzymał.
+ */
+export function inPicking(world: WorldState, route: Route): boolean {
+  if (route.status !== 'released' || route.paperwork || route.loadDone) return false;
+  return route.orderIds.some((id) => {
+    const st = world.orders[id]?.status;
+    return st === 'new' || st === 'released' || st === 'picking';
+  });
+}
+
+/**
+ * „Na czas” (4.12): po spływie zamówień trasy nie idą do kompletacji całą falą – WMS wpuszcza je
+ * według cut-off, gdy w kompletacji jest mniej niż pickAhead tras. Trasa skompletowana zwalnia
+ * miejsce następnej. Gracz może wpuścić trasę od razu („Puść teraz”) – ponad limit.
+ */
+function releaseOnTime(world: WorldState, changes: ChangeTracker): void {
+  const limit = world.pickAhead ?? DEFAULT_PICK_AHEAD;
+  const routes = sortedRoutes(world);
+  let room = limit - routes.filter((r) => inPicking(world, r)).length;
+  if (room <= 0) return;
+  const next: Route[] = [];
+  for (const r of routes) {
+    if (room <= 0) break;
+    if (r.status !== 'planned') continue;
+    const wave = world.waves[r.waveId];
+    if (!wave || wave.releaseAt > world.time) continue; // zamówienia jeszcze nie spłynęły
+    next.push(r);
+    room--;
+  }
+  if (next.length === 0) return;
+  releaseRoutes(world, next, changes);
+  for (const id of new Set(next.map((r) => r.waveId))) {
+    const wave = world.waves[id];
+    if (wave?.status === 'planned' && wave.routeIds.every((rid) => world.routes[rid]?.status !== 'planned')) wave.status = 'released';
+  }
 }
 
 /**

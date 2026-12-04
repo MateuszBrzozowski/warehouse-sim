@@ -5,7 +5,7 @@ import { addRoute, pickableSku, setupOutbound } from '../testing/outboundFixture
 import { runUntil } from '../testing/inboundFixtures';
 import { createInitialWorld } from '../worldgen/world';
 import { fieldSpots } from '../wms/picking';
-import { createOutboundSystem, departNow, releaseRoute, releaseWave, setRoutePaused, setWaveMode } from './outbound';
+import { createOutboundSystem, departNow, inPicking, releaseRoute, releaseWave, setPickAhead, setRoutePaused, setWaveMode } from './outbound';
 import { OUTBOUND_TRUCK_BEFORE_CUTOFF_S } from './yard';
 import { paperworkSeconds } from './paperwork';
 import { cartonsPerPallet } from '../worldgen/skus';
@@ -76,6 +76,29 @@ describe('fale i trasy', () => {
     expect(picks().every((t) => t.status === 'open')).toBe(true);
     expect(setRoutePaused(world, route.id, false).ok).toBe(true);
     runUntil(engine, () => picks().some((t) => t.status !== 'open'), 120);
+  });
+
+  it('„na czas”: po spływie WMS wpuszcza trasy według cut-off, najwyżej limit naraz; skompletowana zwalnia miejsce', () => {
+    const { world, engine } = setupOutbound();
+    setWaveMode(world, 'onTime');
+    setPickAhead(world, 2);
+    const sku = pickableSku(world);
+    const late = addRoute(world, world.time + 3 * 3600 + 900, [{ skuId: sku, cartons: 2 }]);
+    const first = addRoute(world, world.time + 3 * 3600, [{ skuId: sku, cartons: 2 }]);
+    const second = addRoute(world, world.time + 3 * 3600 + 300, [{ skuId: sku, cartons: 2 }]);
+    // Spływ wszystkich fal teraz – kolejka według cut-off, nie według kolejności fal.
+    for (const r of [late, first, second]) r.wave.releaseAt = world.time;
+    engine.step();
+    expect(first.route.status).toBe('released');
+    expect(second.route.status).toBe('released');
+    expect(late.route.status).toBe('planned');
+    expect(inPicking(world, first.route)).toBe(true);
+    // „Puść teraz” – ponad limit.
+    expect(releaseRoute(world, late.route.id, engine.changes).ok).toBe(true);
+    expect(late.wave.status).toBe('released');
+    // Skompletowana trasa nie liczy się do limitu.
+    for (const id of first.route.orderIds) world.orders[id].status = 'picked';
+    expect(inPicking(world, first.route)).toBe(false);
   });
 
   it('puszczenie ostatniej czekającej trasy puszcza też falę', () => {

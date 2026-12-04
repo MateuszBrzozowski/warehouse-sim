@@ -162,6 +162,13 @@ export interface Route {
   loadedAt?: SimTime | null;
 }
 
+/**
+ * Puszczanie tras: auto – automat puszcza całą falę w chwili spływu zamówień (próby i testy);
+ * onTime – „na czas”: WMS wpuszcza trasy według cut-off, najwyżej pickAhead naraz w kompletacji
+ * (4.12, pomiar: 4–7× mniej spóźnień niż cała fala); manual – puszcza tylko gracz.
+ */
+export type WaveMode = 'auto' | 'onTime' | 'manual';
+
 // planned = czeka na godzinę puszczenia, released = zadania kompletacji wydane, done = wszystkie trasy odjechały.
 export type WaveStatus = 'planned' | 'released' | 'done';
 
@@ -723,8 +730,10 @@ export interface WorldState {
   orders: Record<Id, Order>;
   routes: Record<Id, Route>;
   waves: Record<Id, Wave>;
-  /** Fale kompletacji: automat puszcza je o planowanej godzinie, w trybie ręcznym robi to gracz. */
-  waveMode: 'auto' | 'manual';
+  /** Puszczanie tras do kompletacji (WaveMode). */
+  waveMode: WaveMode;
+  /** Tryb „na czas”: ile tras naraz może być w kompletacji (brak = DEFAULT_PICK_AHEAD). */
+  pickAhead?: number;
   appointments: Record<Id, InboundAppointment>;
   tasks: Record<Id, Task>;
   workers: Record<Id, Worker>;

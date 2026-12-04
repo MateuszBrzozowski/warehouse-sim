@@ -6,7 +6,7 @@ import type { ReplenishItem } from './wms/replenishQueue';
 import type { DayKpi, DayMoney } from './economy/ledger';
 import type { GateTarget } from './systems/yard';
 import type { PaperworkPlace } from './systems/paperwork';
-import type { Candidate, DayBook, Equipment, GateMode, Id, ManualControl, InboundAppointment, Layout, Location, OrderStatus, Pallet, Permit, Route, Shift, SimTime, Sku, Task, TaskType, Wave, WaveKind, Worker } from './model/types';
+import type { Candidate, DayBook, Equipment, GateMode, Id, ManualControl, InboundAppointment, Layout, Location, OrderStatus, Pallet, Permit, Route, Shift, SimTime, Sku, Task, TaskType, Wave, WaveKind, WaveMode, Worker } from './model/types';
 import type { Speed } from './engine';
 
 export type SimCommand =
@@ -49,7 +49,8 @@ export type SimCommand =
   | { type: 'prioritizePaperwork'; routeId: Id; level: 'urgent' | 'next' }
   | { type: 'movePaperwork'; id: Id; toIndex: number }
   | { type: 'assignRouteDock'; routeId: Id; dockId: Id }
-  | { type: 'setWaveMode'; mode: 'auto' | 'manual' }
+  | { type: 'setWaveMode'; mode: WaveMode }
+  | { type: 'setPickAhead'; routes: number }
   | { type: 'setPickThresholds'; locationId: Id; min: number; max: number }
   | { type: 'setPickFaces'; locationId: Id; faces: number }
   | { type: 'assignOperator'; workerId: Id; target: Id | 'office' | null }
@@ -155,8 +156,10 @@ export interface SimSnapshot {
   waves: Wave[];
   routes: Route[];
   orders: OrderSummary[];
-  /** Fale: automat albo ręczne puszczanie przez gracza. */
-  waveMode: 'auto' | 'manual';
+  /** Puszczanie tras: automat, „na czas” (z limitem tras w kompletacji) albo ręcznie. */
+  waveMode: WaveMode;
+  /** Tryb „na czas”: ile tras naraz w kompletacji. */
+  pickAhead: number;
   /** Kolejka do biura wysyłek: pierwsza trasa = jej dokumenty robią się teraz. */
   paperworkQueue: Id[];
   /** Liczenie kompletacji: praca w podstrefach, „skończą o”, ilu KP potrzeba (wms/pickForecast.ts). */

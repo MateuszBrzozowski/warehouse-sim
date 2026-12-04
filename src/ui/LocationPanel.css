@@ -1001,6 +1001,239 @@ button.small:disabled {
   opacity: 0.6;
 }
 
+/* --- Wysyłki: puszczanie i sekcje etapów (4.12) --- */
+.outbound-tab .release-box {
+  margin: 6px 0 4px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.outbound-tab .release-box .dispatch {
+  margin: 4px 0;
+}
+
+.outbound-tab .ahead button {
+  width: 22px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.outbound-tab .ahead button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.outbound-tab .ahead strong {
+  min-width: 18px;
+  text-align: center;
+}
+
+.outbound-tab .ahead.is-off {
+  opacity: 0.5;
+}
+
+.outbound-tab .stage {
+  margin-top: 10px;
+}
+
+/* Nagłówek sekcji – nieprzezroczysty. */
+.outbound-tab .stage-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.outbound-tab .stage-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.outbound-tab .stage-toggle .caret {
+  width: 10px;
+  color: var(--muted);
+}
+
+.outbound-tab .stage-info {
+  margin-left: auto;
+  text-align: right;
+}
+
+.outbound-tab .stage-head .release {
+  margin-left: auto;
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Kolor etapu – pasek z lewej każdej trasy. */
+.outbound-tab .stage.is-pick .route-line { border-left-color: #4a8fe0; }
+.outbound-tab .stage.is-queue .route-line { border-left-color: #8a8f98; }
+.outbound-tab .stage.is-dock .route-line { border-left-color: #e0892b; }
+.outbound-tab .stage.is-gone .route-line { border-left-color: #3fa66b; }
+
+.outbound-tab .stage .routes {
+  gap: 3px;
+  margin-top: 4px;
+}
+
+.outbound-tab .route-line {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-left-width: 3px;
+  border-radius: 5px;
+  background: var(--panel);
+}
+
+.outbound-tab li.is-selected > .route-line,
+.outbound-tab .route-line:hover {
+  border-color: var(--accent);
+}
+
+.outbound-tab .route-main {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: 31px 52px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border: none;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.outbound-tab .route-main .cut {
+  font-variant-numeric: tabular-nums;
+}
+
+.outbound-tab .route-main .name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+.outbound-tab .route-main .state {
+  grid-column: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 150px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.outbound-tab .route-main .state > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.outbound-tab .route-main .state > .bar {
+  flex: none;
+}
+
+.outbound-tab .details .num {
+  padding-left: 8px;
+}
+
+.outbound-tab .route-main .is-bumped {
+  grid-column: 4;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.outbound-tab .bar.mini .track {
+  width: 26px;
+}
+
+.outbound-tab .bar.mini .pct {
+  width: 27px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.outbound-tab .route-line > .route-release {
+  margin: 2px 4px 2px 0;
+  padding: 1px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.outbound-tab .route-details {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0 0 4px 3px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-top: none;
+  border-radius: 0 0 5px 5px;
+  font-size: 12px;
+}
+
+.outbound-tab .route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.outbound-tab .route-actions .route-release {
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.outbound-tab .route-actions .route-release:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.outbound-tab .routes > li.empty {
+  padding: 2px 6px;
+  color: var(--muted);
+}
+
 /* --- Progi uzupelniania polki kompletacyjnej --- */
 .thresholds {
   display: flex;
@@ -1922,4 +2155,71 @@ button.small:disabled {
 .picker-tab .repl-wave-text {
   color: #c9a227;
   font-weight: 600;
+}
+
+/* --- Nic nie skacze pod kursorem (4.12) --- */
+/* Linijka bez zawijania: za długi tekst kończy się „…”, pełny w podpowiedzi. */
+.one-line {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row.one-line {
+  flex-wrap: nowrap;
+}
+
+/* W rzędzie ucinamy tylko ostatni kawałek – reszta zostaje cała. */
+.row.one-line {
+  overflow: hidden;
+}
+
+.row.one-line > * {
+  flex: none;
+}
+
+.row.one-line > :last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Wózki jako kafelki stałej wielkości: numer, pod nim krótko, co robi. Dopisek nie poszerza przycisku. */
+.inbound-tab .assign.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 4px;
+}
+
+.inbound-tab .assign.tiles > .tiles-label {
+  grid-column: 1 / -1;
+}
+
+.inbound-tab .assign.tiles > button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  height: 34px;
+  padding: 2px 6px;
+  text-align: left;
+}
+
+.inbound-tab .assign.tiles .tile-id {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.inbound-tab .assign.tiles .tile-job {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10.5px;
+  opacity: 0.85;
+}
+
+.inbound-tab .assign.tiles.is-off > .tiles-label {
+  color: var(--muted);
 }

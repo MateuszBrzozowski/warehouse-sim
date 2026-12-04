@@ -34,17 +34,20 @@ function jobOf(e: Equipment): string {
 /** Gdzie stoi TIR, przy którym pracuje paleciak: dok dostawy albo trasy (do dopisku na przycisku). */
 type DockOf = (kind: 'in' | 'out', id: Id) => string;
 
-/** Krótko na przycisku: co i gdzie robi paleciak zajęty gdzie indziej (2.12) – żeby od razu widzieć, skąd go zabierasz. */
-function jobShort(e: Equipment, dockOf: DockOf): string {
-  if (e.checkingAppointmentId && e.checkingAppointmentId === e.assignedAppointmentId) return `rozładunek z kontrolą ${e.assignedAppointmentId}${dockOf('in', e.assignedAppointmentId)}`;
-  if (e.checkingAppointmentId) return `kontrola ${e.checkingAppointmentId}${dockOf('in', e.checkingAppointmentId)}`;
-  if (e.assignedAppointmentId) return `rozładunek ${e.assignedAppointmentId}${dockOf('in', e.assignedAppointmentId)}`;
-  if (e.assignedRouteId) return `załadunek ${e.assignedRouteId}${dockOf('out', e.assignedRouteId)}`;
+/** Na kafelku: krótko co i przy którym doku (pełny opis w podpowiedzi) – „rozł. PZ-01”. */
+function jobTile(e: Equipment, dockOf: DockOf): string {
+  const at = (kind: 'in' | 'out', id: Id) => dockOf(kind, id).replace(', dok ', '') || id;
+  if (e.checkingAppointmentId && e.checkingAppointmentId === e.assignedAppointmentId) return `rozł.+kontr. ${at('in', e.assignedAppointmentId)}`;
+  if (e.checkingAppointmentId) return `kontr. ${at('in', e.checkingAppointmentId)}`;
+  if (e.assignedAppointmentId) return `rozł. ${at('in', e.assignedAppointmentId)}`;
+  if (e.assignedRouteId) return `zał. ${at('out', e.assignedRouteId)}`;
   return '';
 }
 
-function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onStop, own }: {
+function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onStop, own, off = false }: {
   label: string;
+  /** Nie ma tu nic do zrobienia (np. naczepa pusta): rząd zostaje na miejscu, przyciski wyszarzone (4.12 – nic nie skacze). */
+  off?: boolean;
   /** „Kontroluj:” (2.12): paleciak, który rozładowuje ten TIR – klik przełącza tryb kontroli; zwraca dopisek. */
   own?: (e: Equipment) => string | null;
   dockOf: DockOf;
@@ -55,8 +58,8 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
   onStop?: (id: Id) => void;
 }) {
   return (
-    <div className="assign">
-      <span>{label}</span>
+    <div className={`assign tiles${off ? ' is-off' : ''}`}>
+      <span className="tiles-label">{label}</span>
       {pts.map((e) => {
         const here = active(e);
         const job = jobOf(e);
@@ -69,11 +72,12 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
               key={e.id}
               type="button"
               className={here ? 'is-active' : 'is-free'}
+              disabled={off}
               title={`${e.id} rozładowuje ten TIR. Klik: kontrola po rozładunku → kontrola na bieżąco (każda paleta zaraz po odstawieniu) → bez kontroli.`}
               onClick={() => onPick(e.id)}
             >
-              {e.id}
-              <span className="rt-zones"> · {mine}</span>
+              <span className="tile-id">{e.id}</span>
+              <span className="tile-job">{mine}</span>
             </button>
           );
         // Zajęty gdzie indziej (2.12): pomarańczowy z krótkim „co robi” – widać od razu, że go stamtąd zabierzesz.
@@ -83,7 +87,7 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
             key={e.id}
             type="button"
             className={here ? 'is-active' : busy ? 'is-replenishing' : job === 'wolny' ? 'is-free' : undefined}
-            disabled={stoppable ? false : here || !e.operatorId}
+            disabled={stoppable ? false : off || here || !e.operatorId}
             title={
               stoppable
                 ? `${job}${onBreak ? ' – operator na przerwie, potem wraca do tego TIR-a' : ''} – kliknij, żeby odwołać (dowiezie paletę, którą wiezie)`
@@ -97,10 +101,13 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
             }
             onClick={() => (stoppable ? onStop!(e.id) : onPick(e.id))}
           >
-            {e.id}
-            {stoppable && ' ✕'}
-            {here && onBreak && <span className="rt-zones"> · przerwa</span>}
-            {busy && <span className="rt-zones"> · {jobShort(e, dockOf)}{onBreak ? ', przerwa' : ''}</span>}
+            <span className="tile-id">
+              {e.id}
+              {stoppable && ' ✕'}
+            </span>
+            <span className="tile-job">
+              {here ? (onBreak ? 'tutaj, przerwa' : 'tutaj') : busy ? `${jobTile(e, dockOf)}${onBreak ? ', przerwa' : ''}` : !e.operatorId ? 'bez człowieka' : job === 'wolny' ? 'wolny' : '\u00a0'}
+            </span>
           </button>
         );
       })}
@@ -133,11 +140,11 @@ function rtJobOf(e: Equipment, tasks: Task[]): string {
  * Reach trucki przy dostawie (etap 10b): klik w wolny albo zajęty – „rozlokuj tę dostawę”
  * (zajęty kończy bieżącą paletę), klik w przydzielony tu – „odwołaj”.
  */
-function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop }: { rts: Equipment[]; tasks: Task[]; appointmentId: Id; onPick: (id: Id) => void; onStop: (id: Id) => void }) {
+function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = false }: { rts: Equipment[]; tasks: Task[]; appointmentId: Id; onPick: (id: Id) => void; onStop: (id: Id) => void; off?: boolean }) {
   return (
     <>
-      <div className="assign">
-        <span>Rozlokuj:</span>
+      <div className={`assign tiles${off ? ' is-off' : ''}`}>
+        <span className="tiles-label">Rozlokuj:</span>
         {rts.map((e) => {
           const here = e.putawayAppointmentId === appointmentId;
           const job = rtJobOf(e, tasks);
@@ -148,13 +155,27 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop }: { rts:
               key={e.id}
               type="button"
               className={state}
-              disabled={!e.operatorId}
+              disabled={!e.operatorId || (off && !here)}
               title={!e.operatorId ? 'Nikt na nim nie siedzi' : here ? `${job} – kliknij, żeby odwołać go z rozlokowania (dokończy bieżącą paletę)` : job === 'wolny' ? 'Wolny' : `Teraz: ${job} – dokończy bieżącą paletę i przejdzie tutaj`}
               onClick={() => (here ? onStop(e.id) : onPick(e.id))}
             >
-              {e.id}
-              {e.replenishing && !here && <span className="rt-zones"> · {(e.replenishZones ?? []).join(',')}</span>}
-              {here && ' ✕'}
+              <span className="tile-id">
+                {e.id}
+                {here && ' ✕'}
+              </span>
+              <span className="tile-job">
+                {!e.operatorId
+                  ? 'bez człowieka'
+                  : here
+                    ? 'ta dostawa'
+                    : e.replenishing
+                      ? `uzup. ${(e.replenishZones ?? []).join(',')}`
+                      : e.putawayAppointmentId
+                        ? `dostawa ${e.putawayAppointmentId}`
+                        : job === 'wolny'
+                          ? 'wolny'
+                          : 'inne zadanie'}
+              </span>
             </button>
           );
         })}
@@ -306,7 +327,7 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
             <span className="muted">Dostawa {a.id}</span>
             <span className="status">{arriving ? 'podjeżdża' : needs.join(' · ') || (gone ? 'TIR odjechał' : '')}</span>
           </span>
-          <span className="row muted">
+          <span className="row muted one-line">
             na naczepie {onTrailer} · do kontroli {unchecked} z {total}
             {manualPutaway && (
               <>
@@ -314,19 +335,22 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
               </>
             )}
             {noPlace > 0 && <span className="warning-text"> · brak miejsca: {noPlace}</span>}
-            {doing.length > 0 && <> · {doing.join(' · ')}</>}
+          </span>
+          <span className="row muted one-line" title={doing.join(' · ')}>
+            {doing.length > 0 ? doing.join(' · ') : '\u00a0'}
           </span>
         </button>
-        {!arriving && onTrailer > 0 && (
-          <PalletTruckButtons dockOf={dockOf} label="Rozładuj:" pts={pts} workers={workers} active={(e) => e.assignedAppointmentId === a.id} onPick={(id) => startUnload(a.id, id)} onStop={(id) => stopUnload(a.id, id)} />
+        {/* Rzędy wózków stoją, dopóki TIR jest pod dokiem – po skończonej robocie wyszarzone, żeby nic nie skakało pod kursorem (4.12). */}
+        {!arriving && !gone && (
+          <PalletTruckButtons dockOf={dockOf} label={onTrailer > 0 ? 'Rozładuj:' : 'Rozładuj (pusto):'} off={onTrailer === 0} pts={pts} workers={workers} active={(e) => e.assignedAppointmentId === a.id} onPick={(id) => startUnload(a.id, id)} onStop={(id) => stopUnload(a.id, id)} />
         )}
-        {!arriving && unchecked > 0 && (
-          <PalletTruckButtons dockOf={dockOf} label="Kontroluj:" pts={pts} workers={workers} active={(e) => e.checkingAppointmentId === a.id} onPick={(id) => startCheck(a.id, id)}
+        {!arriving && (!gone || unchecked > 0) && (
+          <PalletTruckButtons dockOf={dockOf} label={unchecked > 0 ? 'Kontroluj:' : 'Kontroluj (gotowe):'} off={unchecked === 0} pts={pts} workers={workers} active={(e) => e.checkingAppointmentId === a.id} onPick={(id) => startCheck(a.id, id)}
             own={(e) => (e.assignedAppointmentId !== a.id ? null : e.checkingAppointmentId !== a.id ? 'rozładowuje – dodaj kontrolę' : e.checkMode === 'live' ? 'na bieżąco ✕' : 'po rozładunku')}
           />
         )}
-        {putawayOpen && !arriving && (
-          <ReachTruckButtons rts={rts} tasks={tasks} appointmentId={a.id} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
+        {manualPutaway && !arriving && (
+          <ReachTruckButtons rts={rts} tasks={tasks} appointmentId={a.id} off={!putawayOpen} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
         )}
         {!gone && <TruckTimes t={{ kind: 'inbound', a }} now={now} />}
         {waitDocs && (
@@ -367,9 +391,11 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
             </span>
             <span className={`status${now > r.cutoff ? ' is-late' : ''}`}>{arriving ? 'podjeżdża' : needs.join(' · ')}</span>
           </span>
-          <span className="row muted">
+          <span className="row muted one-line">
             na naczepie {onTrailer} · palet na polu do załadunku {loadTasks}
-            {doing.length > 0 && <> · {doing.join(' · ')}</>}
+          </span>
+          <span className="row muted one-line" title={doing.join(' · ')}>
+            {doing.length > 0 ? doing.join(' · ') : '\u00a0'}
           </span>
         </button>
         {!arriving && r.status === 'released' && !r.paperwork && !r.loadDone && (
@@ -395,9 +421,12 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
   return (
     <>
       {!dockId && <h4>Doki</h4>}
-      <p className="summary-line">
+      <p className="summary-line one-line" title={`Wolne paleciaki: ${freePts.join(', ') || 'brak'}${manualPutaway ? ` · Wolne reach trucki: ${freeRts.join(', ') || 'brak'}` : ''}`}>
         Wolne paleciaki: {freePts.length > 0 ? freePts.join(', ') : 'brak'}
-        {manualPutaway && <> · Wolne reach trucki: {freeRts.length > 0 ? freeRts.join(', ') : 'brak'}</>} · Biuro ({desks === 1 ? '1 osoba' : `${desks} os.`}):{' '}
+        {manualPutaway && <> · Wolne reach trucki: {freeRts.length > 0 ? freeRts.join(', ') : 'brak'}</>}
+      </p>
+      <p className="summary-line one-line">
+        Biuro ({desks === 1 ? '1 osoba' : `${desks} os.`}):{' '}
         {queue.length === 0 ? 'wolne' : desks === 0 ? <span className="warning-text">nikogo nie ma – w kolejce {queue.length}</span> : <>robi {queue.slice(0, desks).join(', ')}{queue.length > desks && <> · w kolejce {queue.slice(desks).join(', ')}</>}</>}
       </p>
       {/* Dwie stałe sekcje z wyraźnym nagłówkiem – przy szybkim przewijaniu widać, gdzie zaczynają się WZ. */}

@@ -160,6 +160,9 @@
 }
 
 .dock-popup-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   margin-top: 2px;
   font-size: 12px;
   color: var(--muted);

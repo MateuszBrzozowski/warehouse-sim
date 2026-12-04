@@ -3,7 +3,7 @@
 
 import { create } from 'zustand';
 import type { Speed } from '../sim/engine';
-import type { Equipment, GateMode, Id, ManualControl, InboundAppointment, Permit, Route, Shift, Task, TaskType, Wave } from '../sim/model/types';
+import type { Equipment, GateMode, Id, ManualControl, InboundAppointment, Permit, Route, Shift, Task, TaskType, Wave, WaveMode } from '../sim/model/types';
 import type { GateTarget } from '../sim/systems/yard';
 import type { PaperworkPlace } from '../sim/systems/paperwork';
 import type { OrderSummary, SimCommand, SimEvent, SimSnapshot, SimWorldData } from '../sim/protocol';
@@ -79,7 +79,8 @@ interface SimStore {
   setInboundWindows: (windows: number[]) => void;
   hireCandidate: (candidateId: Id, shift: Shift) => void;
   assignRouteDock: (routeId: Id, dockId: Id) => void;
-  setWaveMode: (mode: 'auto' | 'manual') => void;
+  setWaveMode: (mode: WaveMode) => void;
+  setPickAhead: (routes: number) => void;
   setPickThresholds: (locationId: Id, min: number, max: number) => void;
   setPickFaces: (locationId: Id, faces: number) => void;
   dismissNotice: () => void;
@@ -145,6 +146,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
   hireCandidate: (candidateId, shift) => send({ type: 'hireCandidate', candidateId, shift }),
   assignRouteDock: (routeId, dockId) => send({ type: 'assignRouteDock', routeId, dockId }),
   setWaveMode: (mode) => send({ type: 'setWaveMode', mode }),
+  setPickAhead: (routes) => send({ type: 'setPickAhead', routes }),
   setPickThresholds: (locationId, min, max) => send({ type: 'setPickThresholds', locationId, min, max }),
   setPickFaces: (locationId, faces) => send({ type: 'setPickFaces', locationId, faces }),
   dismissNotice: () => set({ notice: null }),

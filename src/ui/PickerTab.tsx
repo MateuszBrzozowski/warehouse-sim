@@ -94,7 +94,7 @@ export function PickerTab() {
     <div className="yard-tab reach-tab picker-tab">
       {!manual && <p className="hint">Podstrefy rozdziela automat (debug) – przyciski działają jak przypięcie.</p>}
 
-      <p className={`summary-line${forecast.needed > staffed.filter((e) => e.pickZone).length ? ' warning-text' : ''}`}>
+      <p className={`summary-line one-line${forecast.needed > staffed.filter((e) => e.pickZone).length ? ' warning-text' : ''}`}>
         Kompletuje: {staffed.filter((e) => e.pickZone).length} z {staffed.length} KP na zmianie · potrzeba {forecast.needed} KP
         {lostRoutes > 0 && <span className="warning-text"> · {lostRoutes} {lostRoutes === 1 ? 'trasa nie zdąży' : 'tras nie zdąży'} nawet z kompletem</span>}
         {forecast.finishAt !== null && <> · puszczone trasy skończą ok. {hhmm(forecast.finishAt)}</>}
@@ -128,12 +128,12 @@ export function PickerTab() {
           const alarm = manual && ((hasAny && who.length === 0) || jammed);
           return (
             <li key={z} className={`subzone-row${alarm ? ' is-alarm' : ''}${!hasAny ? ' is-empty' : ''}`}>
-              <div className="row">
+              <div className="row one-line">
                 <button type="button" className="link" onClick={() => selectSubzone(z)} title="Pokaż okienko podstrefy">
                   <strong>{z}</strong>
                 </button>
-                <span className={hasAny && who.length < f.suggested ? 'warning-text' : undefined} title="KP teraz / ilu dać tu przy najlepszym rozstawieniu tylu, ilu potrzeba">
-                  KP {who.length} / przydałoby się {f.suggested}
+                <span className={hasAny && who.length < f.suggested ? 'warning-text' : undefined} title="KP teraz / ilu przydałoby się tu przy najlepszym rozstawieniu tylu, ilu potrzeba">
+                  KP {who.length}/{f.suggested}
                 </span>
                 <span className="subzone-finish">
                   {!hasAny ? (
@@ -146,16 +146,16 @@ export function PickerTab() {
                     </span>
                   ) : finish !== null ? (
                     <span className={finishClass} title="Kiedy skończą całą pracę podstrefy przy obecnej obsadzie (z mierzonym tempem). Zielone – przed najpilniejszym cut-off, żółte – po nim, czerwone – po ostatnim.">
-                      skończą ok. {hhmm(finish)}
+                      koniec ok. {hhmm(finish)}
                     </span>
                   ) : null}
                 </span>
               </div>
-              <div className="row muted">
+              <div className="row muted one-line">
                 <span title="Części palet, które KP może wziąć teraz">
-                  teraz: <strong>{now.length}</strong> pal. · {cartons} kart.
+                  teraz <strong>{now.length}</strong> pal. ({cartons} kart.)
                 </span>
-                <span title="Palety, które dopiero przyjdą z wcześniejszych podstref">· dopłynie: {coming}</span>
+                <span title="Palety, które dopiero przyjdą z wcześniejszych podstref">· dopłynie {coming}</span>
                 {pd.length > 0 && (
                   <span className={jammed ? 'warning-text' : undefined} title="Stanowisko przekazania (P&D) przed podstrefą – palety czekają tu na KP tej podstrefy">
                     · P&D {pdUsed}/{pd.length}
@@ -164,11 +164,64 @@ export function PickerTab() {
                 )}
                 {first && (
                   <span className={first.cutoff < snapshot.time + 3600 ? 'warning-text' : undefined}>
-                    · najpilniejsza {first.id} {hhmm(first.cutoff)}
+                    · pilna {first.id} {hhmm(first.cutoff)}
                   </span>
                 )}
               </div>
-              {who.length > 0 && <div className="row muted">{who.map((e) => e.id).join(', ')}</div>}
+              {/* Linijka „kto tu jest” stoi zawsze – po przypisaniu nic pod nią nie zjeżdża (4.12). */}
+              <div className="row muted one-line">{who.length > 0 ? who.map((e) => e.id).join(', ') : 'nikt'}</div>
+            </li>
+          );
+        })}
+      </ul>
+
+      <h4>Kompletatorzy</h4>
+      <ul className="appointments">
+        {kps.map((e) => {
+          const { job, now } = jobOf(e);
+          const flash = idle(e);
+          return (
+            <li key={e.id} className={`repl-item${flash ? ' repl-wave needs-action' : e.pickZone && e.operatorId ? ' repl-field' : ''}`}>
+              <div className="row one-line">
+                <button type="button" className="link" onClick={() => followVehicle(e.id)}>
+                  <strong>{e.id}</strong>
+                </button>
+                <span title={job}>{job}</span>
+              </div>
+              <div className={`row one-line ${flash ? 'warning-text' : 'muted'}`} title={now}>
+                {now || '–'}
+              </div>
+              <div className="assign">
+                <span>Podstrefa:</span>
+                {PICK_SUBZONE_IDS.map((z) => {
+                  const on = zonesOf(e).includes(z);
+                  const full = !on && inZone(z).length >= MAX_PICKERS_PER_SUBZONE;
+                  // Klik przełącza (2.12): KP może mieć kilka podstref – paletę przez nie wiezie dalej bez P&D.
+                  return (
+                    <button
+                      key={z}
+                      type="button"
+                      aria-pressed={on}
+                      disabled={full || !e.operatorId}
+                      title={
+                        full
+                          ? `W ${z} jest już ${MAX_PICKERS_PER_SUBZONE} KP`
+                          : on
+                            ? `Pracuje w ${z} – kliknij, żeby zabrać mu tę podstrefę`
+                            : `Dodaj ${z} – może mieć kilka podstref; paletę, która przez nie przechodzi, wiezie dalej bez odstawiania na P&D`
+                      }
+                      onClick={() => setPickZone(e.id, z)}
+                    >
+                      {z}
+                      <small> {inZone(z).length}/{MAX_PICKERS_PER_SUBZONE}</small>
+                    </button>
+                  );
+                })}
+                {/* „Odwołaj” stoi zawsze (wyszarzony bez podstref) – rząd ma stałą szerokość. */}
+                <button type="button" disabled={!e.pickZone} onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich podstref: dokończy bieżącą część palety i zjedzie na postój">
+                  Odwołaj
+                </button>
+              </div>
             </li>
           );
         })}
@@ -199,60 +252,6 @@ export function PickerTab() {
         })}
       </ul>
       {topUps.length > TOP_UPS_SHOWN && <p className="muted">…i {topUps.length - TOP_UPS_SHOWN} więcej.</p>}
-
-      <h4>Kompletatorzy</h4>
-      <ul className="appointments">
-        {kps.map((e) => {
-          const { job, now } = jobOf(e);
-          const flash = idle(e);
-          return (
-            <li key={e.id} className={`repl-item${flash ? ' repl-wave needs-action' : e.pickZone && e.operatorId ? ' repl-field' : ''}`}>
-              <div className="row">
-                <button type="button" className="link" onClick={() => followVehicle(e.id)}>
-                  <strong>{e.id}</strong>
-                </button>
-                <span>{job}</span>
-              </div>
-              <div className={`row ${flash ? 'warning-text' : 'muted'}`}>{now || '–'}</div>
-              {e.operatorId && (
-                <div className="assign">
-                  <span>Podstrefa:</span>
-                  {PICK_SUBZONE_IDS.map((z) => {
-                    const on = zonesOf(e).includes(z);
-                    const full = !on && inZone(z).length >= MAX_PICKERS_PER_SUBZONE;
-                    // Klik przełącza (2.12): KP może mieć kilka podstref – paletę przez nie wiezie dalej bez P&D.
-                    return (
-                      <button
-                        key={z}
-                        type="button"
-                        aria-pressed={on}
-                        disabled={full}
-                        title={
-                          full
-                            ? `W ${z} jest już ${MAX_PICKERS_PER_SUBZONE} KP`
-                            : on
-                              ? `Pracuje w ${z} – kliknij, żeby zabrać mu tę podstrefę`
-                              : `Dodaj ${z} – może mieć kilka podstref; paletę, która przez nie przechodzi, wiezie dalej bez odstawiania na P&D`
-                        }
-                        onClick={() => setPickZone(e.id, z)}
-                      >
-                        {z}
-                        <small> {inZone(z).length}/{MAX_PICKERS_PER_SUBZONE}</small>
-                      </button>
-                    );
-                  })}
-                  {e.pickZone && (
-                    <button type="button" onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich podstref: dokończy bieżącą część palety i zjedzie na postój">
-                      Odwołaj
-                    </button>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-
     </div>
   );
 }
