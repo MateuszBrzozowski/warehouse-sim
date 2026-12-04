@@ -191,6 +191,18 @@ export function PickingApp() {
   const takeSelected = (e: Equipment) => {
     for (const a of selected) if (aislesOf(e).includes(a)) setPickZone(e.id, a);
   };
+  // „Odwołaj wszystkich” (4.12, gracz): bez zaznaczenia – wszystkich ze wszystkich alej;
+  // z zaznaczeniem – każdemu tylko zaznaczone aleje (inne zostają). Bieżącą część palety dokończą.
+  const recallTargets = kps.filter((e) => (selected.length ? aislesOf(e).some((a) => selectedSet.has(a)) : aislesOf(e).length > 0));
+  const recallAll = () => {
+    const where = selected.length ? ` z alej ${describeAisles(selected)}` : ' ze wszystkich alej';
+    if (!window.confirm(`Odwołać ${recallTargets.length} KP${where}? Bieżącą część palety dokończą.`)) return;
+    for (const e of recallTargets) {
+      if (selected.length) takeSelected(e);
+      else setPickZone(e.id, null);
+    }
+    setSelectedAisles([]);
+  };
 
   const working = staffed.filter((e) => aislesOf(e).length > 0).length;
 
@@ -408,6 +420,19 @@ export function PickingApp() {
                 {kpSort === o.id && (kpFlipped ? ' ▲' : ' ▼')}
               </button>
             ))}
+          </div>
+          <div className="picking-toolbar is-sub">
+            <span className="muted one-line">
+              {selected.length ? `W zaznaczonych alejach: ${recallTargets.length} KP` : `Z alejami: ${recallTargets.length} KP`}
+            </span>
+            <button
+              type="button"
+              disabled={recallTargets.length === 0}
+              onClick={recallAll}
+              title="Bez zaznaczenia: zdejmuje wszystkich KP ze wszystkich alej. Z zaznaczonymi alejami: zabiera je każdemu, kto je ma (inne aleje zostają). Bieżącą część palety dokończą."
+            >
+              {selected.length ? 'Odwołaj wszystkich z zaznaczonych' : 'Odwołaj wszystkich'}
+            </button>
           </div>
           {/* Dobrania – stała wysokość, własne przewijanie; pusta lista też stoi („Nic nie czeka”). */}
           <div className="topup-box">

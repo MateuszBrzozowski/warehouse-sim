@@ -141,6 +141,21 @@ export function ReachApp() {
     if (left.length === 0) setReplenishing(e.id, [], []);
     else setReplenishing(e.id, left, job.work);
   };
+  // „Odwołaj wszystkich” (4.12, gracz): bez zaznaczenia – każdy RT jak jego „Odwołaj”;
+  // z zaznaczeniem – każdemu tylko zaznaczone aleje, jak „Zabierz” (RT na całą halę nie mają alej do zabrania).
+  const recallTargets = rts.filter((e) => {
+    const job = jobOf(e);
+    return selected.length ? job.aisles.some((a) => selectedSet.has(a)) : job.work.length > 0 || job.aisles.length > 0 || !!e.putawayAppointmentId;
+  });
+  const recallAll = () => {
+    const where = selected.length ? ` z alej ${describeAisles(selected)}` : ' z roboty';
+    if (!window.confirm(`Odwołać ${recallTargets.length} RT${where}? Bieżącą paletę dokończą.`)) return;
+    for (const e of recallTargets) {
+      if (selected.length) take(e);
+      else setReplenishing(e.id, [], []);
+    }
+    setSelectedAisles([]);
+  };
   const toggleWork = (e: Equipment, w: ReplenishWork) => {
     const job = jobOf(e);
     const next = job.work.includes(w) ? job.work.filter((x) => x !== w) : [...job.work, w];
@@ -343,6 +358,19 @@ export function ReachApp() {
               {shown.slice(0, QUEUE_SHOWN).map(queueRow)}
               {shown.length > QUEUE_SHOWN && <p className="muted">…i {shown.length - QUEUE_SHOWN} więcej.</p>}
             </div>
+          </div>
+          <div className="picking-toolbar is-sub">
+            <span className="muted one-line">
+              {selected.length ? `W zaznaczonych alejach: ${recallTargets.length} RT` : `Z robotą: ${recallTargets.length} RT`}
+            </span>
+            <button
+              type="button"
+              disabled={recallTargets.length === 0}
+              onClick={recallAll}
+              title="Bez zaznaczenia: odwołuje wszystkie RT z roboty (jak „Odwołaj” na każdej karcie). Z zaznaczonymi alejami: zabiera je każdemu RT, który je ma (inne aleje zostają). Bieżącą paletę dokończą."
+            >
+              {selected.length ? 'Odwołaj wszystkich z zaznaczonych' : 'Odwołaj wszystkich'}
+            </button>
           </div>
           <div className="picking-scroll">
             {rts.map((e) => {
