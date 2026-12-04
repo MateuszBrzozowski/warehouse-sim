@@ -41,14 +41,32 @@ export function suggestedDoor(r: Route): Id | null {
   return r.fieldId ? `WZ-${r.fieldId.slice(3)}` : null;
 }
 
+const PICKED = new Set(['picked', 'loaded', 'shipped']);
+
+/** Wszystkie sklepy trasy zebrane (palety stoją na polu albo już na naczepie). */
+export function useRoutePicked(routeId: Id): boolean {
+  return useSimStore((s) => {
+    let any = false;
+    for (const o of s.orders) {
+      if (o.routeId !== routeId) continue;
+      if (!PICKED.has(o.status)) return false;
+      any = true;
+    }
+    return any;
+  });
+}
+
 /** Gdzie leży towar trasy i pod którą bramę najlepiej podstawić (3.12, prośba gracza). */
 function RouteWhere({ r }: { r: Route }) {
+  const picked = useRoutePicked(r.id);
   if (!r.fieldId) return <span className="row small muted">towar: trasa czeka na pole odkładcze</span>;
   const buffer = r.fieldId.startsWith('WB');
   const door = suggestedDoor(r);
+  // Skompletowana (4.12, gracz): zielone podświetlenie – TIR-a można podstawiać.
+  const verb = picked ? 'skompletowana' : 'kompletowana';
   return (
-    <span className="row small">
-      {buffer ? `kompletowana w buforze ${r.fieldId}` : `kompletowana na polu ${r.fieldId}`}
+    <span className={`row small route-where${picked ? ' is-picked' : ''}`}>
+      {buffer ? `${verb} w buforze ${r.fieldId}` : `${verb} na polu ${r.fieldId}`}
       {r.dockId ? (
         <>
           {' '}
@@ -154,6 +172,7 @@ export function TruckCard({ item, onLook }: { item: YardItem; onLook?: () => voi
   const assignDock = useSimStore((s) => s.assignDock);
   const sendRouteTruck = useSimStore((s) => s.sendRouteTruck);
   const showDock = useTabletStore((s) => s.showDock);
+  const showOutbound = useTabletStore((s) => s.showOutbound);
   if (!world || !snapshot) return null;
   const now = snapshot.time;
   const t = item.truck;
@@ -241,11 +260,18 @@ export function TruckCard({ item, onLook }: { item: YardItem; onLook?: () => voi
           <span className="muted">dojazd ok. 10–15 min</span>
         </div>
       )}
-      {dock && (t.stage === 'toDock' || t.stage === 'docked') && (
+      {((dock && (t.stage === 'toDock' || t.stage === 'docked')) || (item.kind === 'route' && registered)) && (
         <div className="assign">
-          <button type="button" onClick={() => showDock(dock)} title="Otwórz „Doki” w tablecie na tym doku">
-            Dok {dock} w tablecie
-          </button>
+          {dock && (t.stage === 'toDock' || t.stage === 'docked') && (
+            <button type="button" onClick={() => showDock(dock)} title="Otwórz „Doki” w tablecie na tym doku">
+              Dok {dock} w tablecie
+            </button>
+          )}
+          {item.kind === 'route' && registered && (
+            <button type="button" onClick={() => showOutbound(item.id)} title="Otwórz „Wysyłki” w tablecie na tej trasie">
+              Trasa {item.id} w Wysyłkach
+            </button>
+          )}
         </div>
       )}
     </>

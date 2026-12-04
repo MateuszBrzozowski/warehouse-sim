@@ -32,8 +32,11 @@ interface TabletStore {
   setOpen: (open: boolean) => void;
   toggle: () => void;
   openApp: (app: TabletApp) => void;
-  /** Klik w aleję: przełącza ją; z Shiftem zaznacza zakres od poprzednio klikniętej (w kolejności `visible`). */
-  clickAisle: (aisle: string, range: boolean, visible?: string[]) => void;
+  /**
+   * Klik w aleję (4.12, gracz): sam klik – tylko ona (klik w zaznaczoną ją odznacza); z Ctrl – dokłada
+   * albo zdejmuje ją z zaznaczenia; z Shiftem – zakres od poprzednio klikniętej (w kolejności `visible`).
+   */
+  clickAisle: (aisle: string, mode: 'only' | 'toggle' | 'range', visible?: string[]) => void;
   /** Ustawia albo zdejmuje zaznaczenie wielu alej naraz (grupa). */
   markAisles: (aisles: string[], on: boolean) => void;
   setSelectedAisles: (aisles: string[]) => void;
@@ -78,15 +81,16 @@ export const useTabletStore = create<TabletStore>((set) => ({
   setOpen: (open) => set({ open }),
   toggle: () => set((s) => ({ open: !s.open })),
   openApp: (app) => set({ app, open: true }),
-  clickAisle: (aisle, range, visible = PICK_AISLES) =>
+  clickAisle: (aisle, mode, visible = PICK_AISLES) =>
     set((s) => {
-      if (range && s.anchorAisle) {
+      if (mode === 'range' && s.anchorAisle) {
         const a = Math.max(0, visible.indexOf(s.anchorAisle));
         const b = Math.max(0, visible.indexOf(aisle));
         const span = visible.slice(Math.min(a, b), Math.max(a, b) + 1);
         return { selectedAisles: sorted([...s.selectedAisles, ...span]), anchorAisle: aisle };
       }
       const on = s.selectedAisles.includes(aisle);
+      if (mode === 'only') return { selectedAisles: on ? s.selectedAisles.filter((k) => k !== aisle) : [aisle], anchorAisle: aisle };
       return { selectedAisles: on ? s.selectedAisles.filter((k) => k !== aisle) : sorted([...s.selectedAisles, aisle]), anchorAisle: aisle };
     }),
   markAisles: (aisles, on) => set((s) => ({ selectedAisles: on ? sorted([...s.selectedAisles, ...aisles]) : s.selectedAisles.filter((k) => !aisles.includes(k)) })),

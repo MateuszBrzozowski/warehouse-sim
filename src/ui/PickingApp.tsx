@@ -1,6 +1,6 @@
 // Aplikacja „Kompletacja” w tablecie (4.12, zasady „aleje zamiast podstref”): po lewej aleje
 // pod grupami (praca, P&D, kto przypisany; czerwona – praca bez nikogo), po prawej kompletatorzy
-// (wprawa, suma pracy, aleje). Aleje zaznacza się kliknięciem (Shift – zakres, nagłówek – grupa),
+// (wprawa, suma pracy, aleje). Aleje zaznacza się kliknięciem (Ctrl – kilka, Shift – zakres, nagłówek – grupa),
 // a kompletatorowi daje „Przypisz” / zabiera „Zabierz”.
 
 import { useEffect } from 'react';
@@ -159,6 +159,10 @@ export function PickingApp() {
     const rid = t?.orderId ? routeIdOfOrder.get(t.orderId) : undefined;
     const r = rid ? routeById.get(rid) : undefined;
     const aisles = aislesOf(e);
+    // Koniec zmiany (4.12, gracz): z alejami i zadaniem wyglądał, jakby dalej pracował, a jechał na postój.
+    const leaving = e.operatorId ? workers.get(e.operatorId)?.leaving : false;
+    if (leaving)
+      return { text: t ? `koniec zmiany – dokańcza paletę${t.aisle ? ` w ${t.aisle}` : ''}, potem zjeżdża na postój` : 'koniec zmiany – zjeżdża na postój', alarm: false };
     if (t) return { text: `${t.topUp ? 'dobranie' : 'kompletuje'}${t.aisle ? ` w ${t.aisle}` : ''}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}`, alarm: false };
     if (!e.operatorId) return { text: 'bez człowieka', alarm: false };
     // Bez zadania – zawsze mówimy, czemu stoi (4.12, gracz: „jedzie po następną paletę”, a stał na postoju).
@@ -358,7 +362,7 @@ export function PickingApp() {
                         key={a}
                         id={`aisle-row-${a}`}
                         className={`aisle-row pk-aisle-row${selectedSet.has(a) ? ' is-selected' : ''}${alarm ? ' is-alarm' : ''}${!s ? ' is-empty' : ''}`}
-                        onClick={(ev) => clickAisle(a, ev.shiftKey, visibleAisles)}
+                        onClick={(ev) => clickAisle(a, ev.shiftKey ? 'range' : ev.ctrlKey || ev.metaKey ? 'toggle' : 'only', visibleAisles)}
                         onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
                       >
                         <input type="checkbox" checked={selectedSet.has(a)} readOnly tabIndex={-1} />
@@ -467,8 +471,9 @@ export function PickingApp() {
               const work = workOf(e);
               const canGive = !!e.operatorId && selected.some((a) => !mine.includes(a));
               const canTake = selected.some((a) => mine.includes(a));
+              const leaving = !!w?.leaving;
               return (
-                <div key={e.id} className={`kp-card${st.alarm ? ' is-alarm' : mine.length && e.operatorId ? ' is-working' : ''}`}>
+                <div key={e.id} className={`kp-card${leaving ? ' is-leaving' : st.alarm ? ' is-alarm' : mine.length && e.operatorId ? ' is-working' : ''}`}>
                   <div className="row one-line">
                     <strong>{e.id}</strong>
                     <span className="one-line">{w ? w.name : <span className="muted">bez człowieka</span>}</span>
@@ -481,14 +486,26 @@ export function PickingApp() {
                     <span title="Praca jego alej, podzielona między przypisanych">{work > 0 ? `praca ${minutes(work)}` : <span className="muted">praca 0 min</span>}</span>
                   </div>
                   <div className="row one-line muted">
-                    <span className="one-line">{mine.length ? `${mine.length > 1 ? 'aleje' : 'aleja'} ${describeAisles(mine)}` : 'bez alej'}</span>
+                    <span className="one-line">
+                      {mine.length ? (
+                        <>
+                          <span className={leaving ? 'leaving-aisles' : undefined}>{`${mine.length > 1 ? 'aleje' : 'aleja'} ${describeAisles(mine)}`}</span>
+                          {leaving && ' – zdejmowane z końcem zmiany'}
+                        </>
+                      ) : (
+                        'bez alej'
+                      )}
+                    </span>
                   </div>
-                  <div className={`row one-line${st.alarm ? ' warning-text' : ' muted'}`}>{st.text}</div>
+                  <div className={`row one-line${leaving ? ' leaving-text' : st.alarm ? ' warning-text' : ' muted'}`}>{st.text}</div>
                   <div className="kp-actions">
                     <button type="button" disabled={!canGive} onClick={() => giveSelected(e)} title="Przypisz mu zaznaczone aleje (pełne pomija)">
                       Przypisz
                     </button>
-                    <button type="button" disabled={!canTake} onClick={() => takeSelected(e)} title="Zabierz mu zaznaczone aleje (inne zostają); dokończy bieżącą część palety">
+                    <button type="button" disabled={!canTake} onClick={() => {
+                        takeSelected(e);
+                        setSelectedAisles([]);
+                      }} title="Zabierz mu zaznaczone aleje (inne zostają); dokończy bieżącą część palety">
                       Zabierz
                     </button>
                     <button type="button" disabled={mine.length === 0} onClick={() => setSelectedAisles(mine)} title="Zaznacz na liście aleje przypisane temu KP – np. żeby dać te same aleje komuś jeszcze">

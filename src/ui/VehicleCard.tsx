@@ -61,7 +61,7 @@ function formatDuration(seconds: number): string {
 type Activity = 'idle' | 'work' | 'wait';
 
 /** Co wózek robi teraz – po polsku, jak napisałby to kierownik zmiany. */
-function describe(v: Equipment, task: Task | undefined, t: number): { text: string; activity: Activity } {
+function describe(v: Equipment, task: Task | undefined, t: number, leaving = false): { text: string; activity: Activity } {
   if (!v.motion && v.checkingAppointmentId) return { text: `Kontroluje palety dostawy ${v.checkingAppointmentId}`, activity: 'work' };
   if (!v.motion) {
     const atHome = Math.hypot(v.x - v.home.x, v.y - v.home.y) < 0.5;
@@ -75,7 +75,7 @@ function describe(v: Equipment, task: Task | undefined, t: number): { text: stri
   const work = (text: string) => ({ text, activity: 'work' as const });
   switch (phase.kind) {
     case 'drive':
-      if (!task) return { text: 'Wraca na postój', activity: 'idle' };
+      if (!task) return { text: leaving ? 'Zjeżdża na postój – koniec zmiany' : 'Wraca na postój', activity: 'idle' };
       if (phase.end === motionEnd(v.motion) && !s.loaded) return work('Wyjeżdża z alei');
       if (task.type === 'unload') {
         return work(s.loaded ? `Rozładunek: wiezie paletę na bufor ${task.toLocationId}` : `Rozładunek: jedzie na naczepę ${task.fromLocationId}`);
@@ -154,7 +154,8 @@ export function VehicleCard() {
   const selected = vehicles.find((v) => v.id === selectedVehicleId);
   const selectedTask = selected?.taskId ? tasks.find((x) => x.id === selected.taskId) : undefined;
   const remaining = selected?.motion && selectedTask ? motionEnd(selected.motion) - t : null;
-  const selectedState = selected ? describe(selected, selectedTask, t).text : '';
+  const isLeaving = (v: Equipment) => !!workers.find((w) => w.id === v.operatorId)?.leaving;
+  const selectedState = selected ? describe(selected, selectedTask, t, isLeaving(selected)).text : '';
 
   // Klik: kamera na wózku i za nim; dwuklik: cała hala i cała trasa wózka.
   const showWhole = (v: Equipment) => {
@@ -187,7 +188,7 @@ export function VehicleCard() {
       <ul className="fleet">
         {vehicles.map((v) => {
           const task = v.taskId ? tasks.find((x) => x.id === v.taskId) : undefined;
-          const d = describe(v, task, t);
+          const d = describe(v, task, t, isLeaving(v));
           const crew = crewNote(v, workers);
           const at = v.assignedAppointmentId ? appointments.find((a) => a.id === v.assignedAppointmentId) : undefined;
           const route = v.assignedRouteId ? routes.find((r) => r.id === v.assignedRouteId) : undefined;

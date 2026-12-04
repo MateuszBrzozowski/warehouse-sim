@@ -616,6 +616,16 @@ button.small:disabled {
   color: #2e8b57;
 }
 
+/* Trasa skompletowana (4.12, gracz): zielone podświetlenie linii „skompletowana na polu …”. */
+.route-where.is-picked {
+  align-self: flex-start;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #3fa66b;
+  color: #fff;
+  font-weight: 600;
+}
+
 .inbound-tab .status {
   margin-left: auto;
   font-weight: 600;
@@ -2177,4 +2187,8 @@ button.small:disabled {
 
 .inbound-tab .assign.tiles.is-off > .tiles-label {
   color: var(--muted);
+}
+
+.route-where.is-picked .warning-text {
+  color: #fff;
 }

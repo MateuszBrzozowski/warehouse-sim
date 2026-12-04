@@ -184,6 +184,21 @@
   border-left-color: #c0392b;
 }
 
+/* Schodzi ze zmiany (4.12): fioletowy pas i lekkie tło, aleje przekreślone – widać, że już nie pracuje. */
+.kp-card.is-leaving {
+  border-left-color: #8e6bbf;
+  background: color-mix(in srgb, #8e6bbf 8%, var(--bg));
+}
+
+.kp-card .leaving-text {
+  color: #8e6bbf;
+  font-weight: 600;
+}
+
+.leaving-aisles {
+  text-decoration: line-through;
+}
+
 .kp-card .row {
   display: flex;
   align-items: center;
@@ -528,4 +543,10 @@
 
 .pk-aisle-row .limit {
   justify-content: center;
+}
+
+/* RT przypisany do alei, ale teraz na rozlokowaniu – wróci tu po dostawie (4.12). */
+.rt-later {
+  color: #e08a2c;
+  font-weight: 600;
 }

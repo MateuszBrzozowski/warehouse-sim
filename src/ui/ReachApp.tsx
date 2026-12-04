@@ -112,6 +112,9 @@ export function ReachApp() {
   const rtWho = new Map<string, Equipment[]>();
   for (const e of replenishers) for (const a of e.replenishAisles ?? []) rtWho.set(a, [...(rtWho.get(a) ?? []), e]);
   const wholeHall = replenishers.filter((e) => (e.replenishAisles ?? []).length === 0);
+  // Przypisani, ale teraz na rozlokowaniu (4.12, gracz): wrócą do tych alej po dostawie – pomarańczowo.
+  const rtLater = new Map<string, Equipment[]>();
+  for (const e of staffed) if (e.putawayAppointmentId && e.replenishSaved) for (const a of e.replenishSaved.aisles) rtLater.set(a, [...(rtLater.get(a) ?? []), e]);
   const kpCount = new Map<string, number>();
   for (const e of vehicles) if (e.type === 'orderPicker' && e.operatorId) for (const a of aislesOf(e)) kpCount.set(a, (kpCount.get(a) ?? 0) + 1);
 
@@ -121,6 +124,8 @@ export function ReachApp() {
     const t = e.taskId ? taskById.get(e.taskId) : undefined;
     const doing = t ? `${TASK_NAMES[t.type] ?? t.type}${t.toLocationId ? ` → ${t.toLocationId}` : ''}` : null;
     if (!e.operatorId) return { text: 'bez człowieka', alarm: false };
+    // Koniec zmiany (4.12, gracz): dokańcza bieżącą paletę i zjeżdża, choć aleje i praca jeszcze wiszą.
+    if (workers.get(e.operatorId)?.leaving) return { text: doing ? `koniec zmiany – dokańcza: ${doing}, potem zjeżdża na postój` : 'koniec zmiany – zjeżdża na postój', alarm: false };
     if (e.putawayAppointmentId) return { text: doing ?? (e.idleReason && e.idleReason !== 'brak pracy' ? `czeka: ${e.idleReason}` : 'czeka na paletę do rozlokowania'), alarm: false };
     if (doing) return { text: doing, alarm: false };
     if (!e.replenishing) return { text: 'wolny – czeka na robotę', alarm: manual };
@@ -270,7 +275,7 @@ export function ReachApp() {
               const all = aisles.every((a) => selectedSet.has(a));
               const some = !all && aisles.some((a) => selectedSet.has(a));
               const sum = (k: keyof AisleStat) => aisles.reduce((s, a) => s + (stats.get(a)?.[k] ?? 0), 0);
-              const gWho = new Set(aisles.flatMap((a) => rtWho.get(a) ?? []));
+              const gWho = new Set(aisles.flatMap((a) => [...(rtWho.get(a) ?? []), ...(rtLater.get(a) ?? [])]));
               return (
                 <div key={g.id} className="aisle-group">
                   <label className="aisle-group-head rt-group-head">
@@ -296,6 +301,7 @@ export function ReachApp() {
                   {aisles.map((a) => {
                     const s = stats.get(a);
                     const here = rtWho.get(a) ?? [];
+                    const later = rtLater.get(a) ?? [];
                     const alarm = alarmAisles.has(a);
                     const kp = kpCount.get(a) ?? 0;
                     const busy = !!s && s.replenish + s.field + s.onTheWay > 0;
@@ -304,7 +310,7 @@ export function ReachApp() {
                         key={a}
                         id={`aisle-row-${a}`}
                         className={`aisle-row rt-aisle-row${selectedSet.has(a) ? ' is-selected' : ''}${alarm ? ' is-alarm' : ''}${!busy ? ' is-empty' : ''}`}
-                        onClick={(ev) => clickAisle(a, ev.shiftKey, visibleAisles)}
+                        onClick={(ev) => clickAisle(a, ev.shiftKey ? 'range' : ev.ctrlKey || ev.metaKey ? 'toggle' : 'only', visibleAisles)}
                         onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
                       >
                         <input type="checkbox" checked={selectedSet.has(a)} readOnly tabIndex={-1} />
@@ -313,7 +319,25 @@ export function ReachApp() {
                         <Count n={s?.urgent ?? 0} urgent />
                         <Count n={s?.field ?? 0} />
                         <Count n={s?.onTheWay ?? 0} quiet />
-                        <span className={`who one-line${alarm ? ' warning-text' : ''}`}>{here.length ? here.map((e) => e.id).join(', ') : alarm ? 'nikt – pilne czeka' : wholeHall.length ? <span className="muted">cała hala</span> : <span className="muted">nikt</span>}</span>
+                        <span className={`who one-line${alarm && !later.length ? ' warning-text' : ''}`}>
+                          {here.length || later.length ? (
+                            <>
+                              {here.map((e) => e.id).join(', ')}
+                              {here.length > 0 && later.length > 0 && ', '}
+                              {later.length > 0 && (
+                                <span className="rt-later" title={later.map((e) => `${e.id} rozlokowuje dostawę ${e.putawayAppointmentId} – wróci tutaj, jak skończy`).join(' · ')}>
+                                  {later.map((e) => e.id).join(', ')}
+                                </span>
+                              )}
+                            </>
+                          ) : alarm ? (
+                            'nikt – pilne czeka'
+                          ) : wholeHall.length ? (
+                            <span className="muted">cała hala</span>
+                          ) : (
+                            <span className="muted">nikt</span>
+                          )}
+                        </span>
                         <span className={`rt-count${kp ? '' : ' is-zero'}`}>{kp || '–'}</span>
                         <span className="limit" onClick={(ev) => ev.stopPropagation()} title="Limit RT alei – ile reach trucków naraz z uzupełnianiem i pełnymi paletami">
                           <select value={rtLim(a)} onChange={(ev) => setAisleLimits([a], { rt: Number(ev.target.value) })}>
@@ -383,7 +407,7 @@ export function ReachApp() {
               const canTake = selected.some((a) => job.aisles.includes(a));
               const hasJob = job.work.length > 0 || job.aisles.length > 0 || !!e.putawayAppointmentId;
               return (
-                <div key={e.id} className={`kp-card${st.alarm ? ' is-alarm' : e.replenishing || e.putawayAppointmentId ? ' is-working' : ''}`}>
+                <div key={e.id} className={`kp-card${w?.leaving ? ' is-leaving' : st.alarm ? ' is-alarm' : e.replenishing || e.putawayAppointmentId ? ' is-working' : ''}`}>
                   <div className="row one-line">
                     <strong>{e.id}</strong>
                     <span className="one-line">{w ? w.name : <span className="muted">bez człowieka</span>}</span>
@@ -423,14 +447,26 @@ export function ReachApp() {
                         </button>
                       );
                     })}
-                    <span className="muted one-line">{job.work.length || job.aisles.length ? rtAislesText(job.aisles) : 'bez roboty'}</span>
+                    <span className="muted one-line">
+                      {job.work.length || job.aisles.length ? (
+                        <>
+                          <span className={w?.leaving ? 'leaving-aisles' : undefined}>{rtAislesText(job.aisles)}</span>
+                          {w?.leaving && ' – zdejmowane z końcem zmiany'}
+                        </>
+                      ) : (
+                        'bez roboty'
+                      )}
+                    </span>
                   </div>
-                  <div className={`row one-line${st.alarm ? ' warning-text' : ' muted'}`}>{st.text}</div>
+                  <div className={`row one-line${w?.leaving ? ' leaving-text' : st.alarm ? ' warning-text' : ' muted'}`}>{st.text}</div>
                   <div className="kp-actions">
                     <button type="button" disabled={!canGive || !manual} onClick={() => give(e)} title="Przypisz mu zaznaczone aleje (bez rodzaju pracy włącza oba)">
                       Przypisz
                     </button>
-                    <button type="button" disabled={!canTake} onClick={() => take(e)} title="Zabierz mu zaznaczone aleje (inne zostają); bieżącą paletę dokończy">
+                    <button type="button" disabled={!canTake} onClick={() => {
+                        take(e);
+                        setSelectedAisles([]);
+                      }} title="Zabierz mu zaznaczone aleje (inne zostają); bieżącą paletę dokończy">
                       Zabierz
                     </button>
                     <button type="button" disabled={job.aisles.length === 0} onClick={() => setSelectedAisles(job.aisles)} title="Zaznacz na liście aleje tego RT">

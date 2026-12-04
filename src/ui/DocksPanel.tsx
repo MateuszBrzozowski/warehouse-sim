@@ -68,7 +68,11 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
       {pts.map((e) => {
         const here = active(e);
         const job = jobOf(e);
-        const onBreak = workers.find((w) => w.id === e.operatorId)?.state === 'break';
+        const op = workers.find((w) => w.id === e.operatorId);
+        const onBreak = op?.state === 'break';
+        // Koniec zmiany (4.12, gracz): dokańcza bieżącą paletę i zjeżdża na postój.
+        const leaving = !!op?.leaving;
+        const note = onBreak ? ', przerwa' : leaving ? ', schodzi' : '';
         const stoppable = here && !!onStop;
         const mine = own?.(e) ?? null;
         if (mine !== null)
@@ -95,9 +99,11 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
             disabled={stoppable ? false : off || here || !e.operatorId}
             title={
               stoppable
-                ? `${job}${onBreak ? ' – operator na przerwie, potem wraca do tego TIR-a' : ''} – kliknij, żeby odwołać (dowiezie paletę, którą wiezie)`
+                ? `${job}${onBreak ? ' – operator na przerwie, potem wraca do tego TIR-a' : leaving ? ' – operator kończy zmianę: dokańcza paletę i zjeżdża na postój' : ''} – kliknij, żeby odwołać (dowiezie paletę, którą wiezie)`
                 : !e.operatorId
                   ? 'Nikt na nim nie siedzi'
+                  : leaving
+                    ? `${op?.name ?? 'Operator'} kończy zmianę – zjeżdża na postój`
                   : here
                     ? 'Już to robi'
                     : job === 'wolny'
@@ -111,7 +117,7 @@ function PalletTruckButtons({ label, pts, workers, dockOf, active, onPick, onSto
               {stoppable && ' ✕'}
             </span>
             <span className="tile-job">
-              {here ? (onBreak ? 'tutaj, przerwa' : 'tutaj') : busy ? `${jobTile(e, dockOf)}${onBreak ? ', przerwa' : ''}` : !e.operatorId ? 'bez człowieka' : job === 'wolny' ? 'wolny' : '\u00a0'}
+              {here ? `tutaj${note}` : busy ? `${jobTile(e, dockOf)}${note}` : !e.operatorId ? 'bez człowieka' : leaving ? 'schodzi' : job === 'wolny' ? 'wolny' : '\u00a0'}
             </span>
           </button>
         );
@@ -145,7 +151,7 @@ function rtJobOf(e: Equipment, tasks: Task[]): string {
  * Reach trucki przy dostawie (etap 10b): klik w wolny albo zajęty – „rozlokuj tę dostawę”
  * (zajęty kończy bieżącą paletę), klik w przydzielony tu – „odwołaj”.
  */
-function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = false }: { rts: Equipment[]; tasks: Task[]; appointmentId: Id; onPick: (id: Id) => void; onStop: (id: Id) => void; off?: boolean }) {
+function ReachTruckButtons({ rts, tasks, workers, appointmentId, onPick, onStop, off = false }: { rts: Equipment[]; tasks: Task[]; workers: Worker[]; appointmentId: Id; onPick: (id: Id) => void; onStop: (id: Id) => void; off?: boolean }) {
   return (
     <>
       <div className={`assign tiles${off ? ' is-off' : ''}`}>
@@ -153,6 +159,7 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = fa
         {rts.map((e) => {
           const here = e.putawayAppointmentId === appointmentId;
           const job = rtJobOf(e, tasks);
+          const leaving = !!workers.find((w) => w.id === e.operatorId)?.leaving;
           // Kolor mówi, skąd zabierasz wózek: wolny, z uzupełniania (z alejami), z innej dostawy.
           const state = here ? 'is-active' : !e.operatorId ? undefined : e.replenishing ? 'is-replenishing' : e.putawayAppointmentId ? 'is-other' : job === 'wolny' ? 'is-free' : 'is-other';
           return (
@@ -161,7 +168,7 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = fa
               type="button"
               className={state}
               disabled={!e.operatorId || (off && !here)}
-              title={!e.operatorId ? 'Nikt na nim nie siedzi' : here ? `${job} – kliknij, żeby odwołać go z rozlokowania (dokończy bieżącą paletę)` : job === 'wolny' ? 'Wolny' : `Teraz: ${job} – dokończy bieżącą paletę i przejdzie tutaj`}
+              title={!e.operatorId ? 'Nikt na nim nie siedzi' : leaving ? `Operator kończy zmianę – ${job === 'wolny' ? 'zjeżdża na postój' : `dokańcza: ${job}, potem zjeżdża na postój`}` : here ? `${job} – kliknij, żeby odwołać go z rozlokowania (dokończy bieżącą paletę)` : job === 'wolny' ? 'Wolny' : `Teraz: ${job} – dokończy bieżącą paletę i przejdzie tutaj`}
               onClick={() => (here ? onStop(e.id) : onPick(e.id))}
             >
               <span className="tile-id">
@@ -171,6 +178,10 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = fa
               <span className="tile-job">
                 {!e.operatorId
                   ? 'bez człowieka'
+                  : leaving
+                    ? here
+                      ? 'ta dostawa, schodzi'
+                      : 'schodzi'
                   : here
                     ? 'ta dostawa'
                     : e.replenishing
@@ -279,7 +290,10 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
     return d ? `, dok ${d}` : '';
   };
   // Przydzielony paleciak na przerwie też ma być widać przy TIR-ze (2.12).
-  const breakNote = (e: Equipment) => (workers.find((w) => w.id === e.operatorId)?.state === 'break' ? ' (przerwa)' : '');
+  const breakNote = (e: Equipment) => {
+    const op = workers.find((w) => w.id === e.operatorId);
+    return op?.state === 'break' ? ' (przerwa)' : op?.leaving ? ' (schodzi ze zmiany)' : '';
+  };
   const pts = vehicles.filter((v) => v.type === 'palletTruck').sort((a, b) => (a.id < b.id ? -1 : 1));
   const rts = vehicles.filter((v) => v.type === 'reachTruck').sort((a, b) => (a.id < b.id ? -1 : 1));
   const manualPutaway = !!snapshot.manual.putaway;
@@ -375,7 +389,7 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
           />
         )}
         {manualPutaway && !arriving && (
-          <ReachTruckButtons rts={rts} tasks={tasks} appointmentId={a.id} off={!putawayOpen} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
+          <ReachTruckButtons rts={rts} tasks={tasks} workers={workers} appointmentId={a.id} off={!putawayOpen} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
         )}
         {!gone && <TruckTimes t={{ kind: 'inbound', a }} now={now} />}
         {waitDocs && (
