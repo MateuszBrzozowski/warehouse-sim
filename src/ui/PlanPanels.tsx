@@ -12,17 +12,29 @@ const fmt = (n: number) => n.toLocaleString('pl-PL');
 
 /** Prognoza klienta: ilość towaru (kartony) na każdą falę przez najbliższy tydzień. */
 export function ForecastTable({ open = false }: { open?: boolean }) {
+  // Tabela liczy się tylko rozwinięta – zwinięta nie przerysowuje się przy każdej migawce (4.12).
+  const [shown, setShown] = useState(open);
+  const hasForecast = useSimStore((s) => (s.snapshot?.forecast.length ?? 0) > 0);
+  if (!hasForecast) return null;
+  return (
+    <details className="plan-box" open={shown} onToggle={(e) => setShown(e.currentTarget.open)}>
+      <summary>
+        <strong>Prognoza klienta – 7 dni</strong>
+        <span className="muted"> · kartony na falę (prawdziwe ilości znane przy spływie zamówień, prognoza myli się do ok. 10%)</span>
+      </summary>
+      {shown && <ForecastBody />}
+    </details>
+  );
+}
+
+function ForecastBody() {
   const forecast = useSimStore((s) => s.snapshot?.forecast);
   const now = useSimStore((s) => s.snapshot?.time ?? 0);
   if (!forecast || forecast.length === 0) return null;
   const today = readClock(now).day;
   const max = Math.max(1, ...forecast.flatMap((f) => (f.waves ? WAVE_KINDS.map((k) => f.waves![k]) : [])));
   return (
-    <details className="plan-box" open={open}>
-      <summary>
-        <strong>Prognoza klienta – 7 dni</strong>
-        <span className="muted"> · kartony na falę (prawdziwe ilości znane przy spływie zamówień, prognoza myli się do ok. 10%)</span>
-      </summary>
+    <>
       <table className="forecast">
         <thead>
           <tr>
@@ -68,7 +80,7 @@ export function ForecastTable({ open = false }: { open?: boolean }) {
         22:00, noc i rano. Południowa (14–16) – zamówienia o 6:00, rano. Wieczorna (19–22) – zamówienia o 12:00, rano i po
         południu.
       </p>
-    </details>
+    </>
   );
 }
 

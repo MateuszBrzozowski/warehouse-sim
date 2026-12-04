@@ -3,7 +3,7 @@
 // brak w magazynie (nie ma towaru – sprawa klienta i dostawcy), do dobrania (zabrakło na
 // półce, uzupełnianie w drodze) i – po odjeździe – co nie pojechało i dlaczego.
 
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import type { Route, RouteStatus, WaveKind } from '../sim/model/types';
 import type { OrderSummary, ProductProblem, SimWorldData } from '../sim/protocol';
 import { pickDeadline } from '../sim/wms/pickForecast';
@@ -334,9 +334,14 @@ export function OutboundTab() {
                     stage={stage}
                     queuePlace={stage === 'queue' && onTime ? i + 1 : null}
                     orders={ordersOf(route)}
-                    world={world}
+                    onTrailer={stage === 'dock' && route.dockId ? (world.locations[route.dockId]?.palletIds.length ?? 0) : 0}
+                    onField={stage === 'dock' ? palletsOnField(route, world) : 0}
                     open={openRouteId === route.id}
                     onShow={show}
+                    now={now}
+                    queue={snapshot.paperworkQueue}
+                    desks={snapshot.officeDesks}
+                    finishAt={snapshot.pickForecast.routes[route.id]?.finishAt}
                   />
                 ))}
                 {items.length === 0 && (
@@ -375,14 +380,12 @@ function MiniBar({ value, total, tone }: { value: number; total: number; tone: B
 }
 
 /** Krótki stan trasy w jej linijce – co się z nią dzieje teraz. */
-function RouteSummary({ route: r, t, stage, queuePlace, world, now, queue, desks }: { route: Route; t: Totals; stage: Stage; queuePlace: number | null; world: SimWorldData; now: number; queue: string[]; desks: number }) {
-  const forecast = useSimStore((s) => s.snapshot?.pickForecast);
+function RouteSummary({ route: r, t, stage, queuePlace, onTrailer, onField, now, queue, desks, finishAt }: { route: Route; t: Totals; stage: Stage; queuePlace: number | null; onTrailer: number; onField: number; now: number; queue: string[]; desks: number; finishAt: number | null | undefined }) {
   if (stage === 'queue') {
     const late = now > pickDeadline(r);
     return <span className={late ? 'late' : 'muted'}>{queuePlace !== null ? `kolejka ${queuePlace}.` : 'czeka na puszczenie'}{late && ' · już po czasie'}</span>;
   }
   if (stage === 'pick') {
-    const f = forecast?.routes[r.id];
     return (
       <>
         <MiniBar value={t.picked} total={t.cartons} tone="progress" />
@@ -390,11 +393,11 @@ function RouteSummary({ route: r, t, stage, queuePlace, world, now, queue, desks
           <span className="late">wstrzymana</span>
         ) : !r.fieldId ? (
           <span className="late">czeka na pole</span>
-        ) : f ? (
-          f.finishAt === null ? (
+        ) : finishAt !== undefined ? (
+          finishAt === null ? (
             <span className="late">brak KP</span>
           ) : (
-            <span className={f.finishAt > pickDeadline(r) ? 'late' : 'muted'}>ok. {hhmm(f.finishAt)}</span>
+            <span className={finishAt > pickDeadline(r) ? 'late' : 'muted'}>ok. {hhmm(finishAt)}</span>
           )
         ) : null}
       </>
@@ -417,8 +420,7 @@ function RouteSummary({ route: r, t, stage, queuePlace, world, now, queue, desks
     text = at >= 0 && at < desks ? 'dokumenty w biurze' : `biuro: ${at - desks + 1}. w kolejce`;
   } else if (r.loadDone) text = 'czeka na dokumenty WZ';
   else if (r.dockId && r.truck?.stage === 'docked') {
-    const onTrailer = world.locations[r.dockId]?.palletIds.length ?? 0;
-    text = `${r.dockId} naczepa ${onTrailer}/${onTrailer + palletsOnField(r, world)}`;
+    text = `${r.dockId} naczepa ${onTrailer}/${onTrailer + onField}`;
   } else {
     const planned = plannedTruckArrival(r);
     const truck = r.truck ? (TRUCK_SHORT[r.truck.stage] ?? 'TIR w drodze') : now > planned ? 'TIR spóźniony' : `TIR ${hhmm(planned)}`;
@@ -446,17 +448,88 @@ const TRUCK_SHORT: Partial<Record<NonNullable<Route['truck']>['stage'], string>>
   leaving: 'TIR odjeżdża',
 };
 
+interface LineProps {
+  route: Route;
+  t: Totals;
+  stage: Stage;
+  queuePlace: number | null;
+  /** Palety na naczepie i na polu trasy (liczone tylko w etapie „Załadunek i biuro”). */
+  onTrailer: number;
+  onField: number;
+  open: boolean;
+  onShow: (r: Route) => void;
+  now: number;
+  queue: string[];
+  desks: number;
+  finishAt: number | null | undefined;
+}
+
 /** Trasa: jedna linijka (cut-off, numer, nazwa, stan); po kliknięciu – szczegóły, przyciski i sklepy. */
-function RouteItem({ route: r, t, stage, queuePlace, orders: os, world, open, onShow }: { route: Route; t: Totals; stage: Stage; queuePlace: number | null; orders: OrderSummary[]; world: SimWorldData; open: boolean; onShow: (r: Route) => void }) {
+function RouteItem({ orders: os, ...line }: LineProps & { orders: OrderSummary[] }) {
+  const { route: r, open } = line;
+  return (
+    <li id={`route-${r.id}`} className={`is-${r.status}${open ? ' is-selected' : ''}`}>
+      <RouteLine {...line} />
+      {open && <RouteDetails route={r} t={line.t} orders={os} />}
+    </li>
+  );
+}
+
+/**
+ * Wszystko, co widać w linijce trasy, jako tekst. Linijka przerysowuje się tylko, gdy on się zmieni
+ * (4.12): przy kilkudziesięciu trasach przerysowanie wszystkich 7 razy na sekundę zacinało grę.
+ * Świata (world) nie podajemy w propsach: React w trybie dev porównuje zmienione propsy w głąb
+ * (ścieżki wydajności), a świat to tysiące lokacji i palet – to on zacinał „Wysyłki” w npm run dev.
+ */
+function lineKey(p: LineProps): string {
+  const r = p.route;
+  const dock = p.stage === 'dock' ? `${p.queue.indexOf(r.id)}|${p.desks}|${p.onTrailer}|${p.onField}` : '';
+  return [
+    r.id, r.name, r.status, r.cutoff, r.paused, r.pickBumpedAt, r.fieldId, r.dockId, r.truck?.stage, r.loadDone, !!r.paperwork, r.departedAt,
+    p.t.picked, p.t.cartons, p.t.missing, p.stage, p.queuePlace, p.open, Math.floor(p.now / 60), p.finishAt, dock,
+  ].join('|');
+}
+
+const RouteLine = memo(function RouteLine({ route: r, t, stage, queuePlace, onTrailer, onField, onShow, now, queue, desks, finishAt }: LineProps) {
+  const onReleaseRoute = useSimStore((s) => s.releaseRoute);
+  return (
+    <div className="route-line">
+      <button type="button" className="route-main" onClick={() => onShow(r)} title={`${r.id} ${r.name} – kliknij: szczegóły i pole na planie`}>
+        <span className="cut">{hhmm(r.cutoff)}</span>
+        <strong className="rid">{r.id}</strong>
+        <span className="name">{r.name}</span>
+        {r.pickBumpedAt !== undefined && stage === 'pick' && (
+          <span className="status is-bumped" title="Kompletatorzy biorą palety tej trasy przed innymi (po dobraniach).">
+            ↑
+          </span>
+        )}
+        <span className="state">
+          <RouteSummary route={r} t={t} stage={stage} queuePlace={queuePlace} onTrailer={onTrailer} onField={onField} now={now} queue={queue} desks={desks} finishAt={finishAt} />
+        </span>
+      </button>
+      {stage === 'queue' && (
+        <button
+          type="button"
+          className="release route-release"
+          onClick={() => onReleaseRoute(r.id)}
+          title="Puszcza tę trasę od razu (w trybie „na czas” ponad limit). Towar rezerwuje się teraz – przed trasami, które jeszcze czekają."
+        >
+          Puść teraz
+        </button>
+      )}
+    </div>
+  );
+}, (a, b) => lineKey(a) === lineKey(b));
+
+/** Rozwinięta trasa: szczegóły, przyciski i sklepy (tylko jedna naraz – ona może przerysowywać się z każdą migawką). */
+function RouteDetails({ route: r, t, orders: os }: { route: Route; t: Totals; orders: OrderSummary[] }) {
+  const world = useSimStore((s) => s.world);
   const now = useSimStore((s) => s.snapshot?.time ?? 0);
   const queue = useSimStore((s) => s.snapshot?.paperworkQueue ?? NO_QUEUE);
   const desks = useSimStore((s) => s.snapshot?.officeDesks ?? 1);
   const seed = useSimStore((s) => s.snapshot?.seed ?? 0);
   const forecast = useSimStore((s) => s.snapshot?.pickForecast);
   const allRoutes = useSimStore((s) => s.routes);
-  const closedDocks = useSimStore((s) => s.snapshot?.closedDocks ?? NO_QUEUE);
-  const sendRouteTruck = useSimStore((s) => s.sendRouteTruck);
-  const onReleaseRoute = useSimStore((s) => s.releaseRoute);
   const onPauseRoute = useSimStore((s) => s.setRoutePaused);
   const onBumpRoute = useSimStore((s) => s.bumpRoutePick);
   const onDepartNow = useSimStore((s) => s.departNow);
@@ -467,134 +540,111 @@ function RouteItem({ route: r, t, stage, queuePlace, orders: os, world, open, on
     return at >= 0 && at < desks;
   };
   // Trasa, którą gracz dał „na początek” ostatnio – stoi na samej górze kolejki kompletacji.
+  if (!world) return null;
   const topBumped = allRoutes.reduce<Route | null>((best, x) => (x.status === 'released' && x.pickBumpedAt !== undefined && (!best || x.pickBumpedAt > best.pickBumpedAt!) ? x : best), null);
   return (
-    <li id={`route-${r.id}`} className={`is-${r.status}${open ? ' is-selected' : ''}`}>
-      <div className="route-line">
-        <button type="button" className="route-main" onClick={() => onShow(r)} title={`${r.id} ${r.name} – kliknij: szczegóły i pole na planie`}>
-          <span className="cut">{hhmm(r.cutoff)}</span>
-          <strong className="rid">{r.id}</strong>
-          <span className="name">{r.name}</span>
-          {r.pickBumpedAt !== undefined && stage === 'pick' && (
-            <span className="status is-bumped" title="Kompletatorzy biorą palety tej trasy przed innymi (po dobraniach).">
-              ↑
-            </span>
-          )}
-          <span className="state">
-            <RouteSummary route={r} t={t} stage={stage} queuePlace={queuePlace} world={world} now={now} queue={queue} desks={desks} />
-          </span>
-        </button>
-        {stage === 'queue' && (
+    <div className="route-details">
+      <span className="row muted">
+        {r.truck && r.truck.stage !== 'gone' && r.truckArrivedAt != null && <span className="plate" title="Tablica rejestracyjna TIR-a – taka jest na planie.">{truckPlate(seed, r.id)}</span>}
+        {os.length} {plural(os.length, 'sklep', 'sklepy', 'sklepów')}
+        {r.fieldId && r.status !== 'departed' && (
+          <>
+            {' '}
+            · pole {r.fieldId}{r.fieldId.startsWith('WB') ? ' (bufor)' : ''}, na polu {palletsOnField(r, world)} pal.
+          </>
+        )}
+        {r.dockId && (
+          <>
+            {' '}
+            · brama {r.dockId}
+            {r.status === 'released' && r.truck?.stage === 'docked' && <>, na naczepie {world.locations[r.dockId]?.palletIds.length ?? 0}</>}
+            {r.status === 'departed' && r.loadedPallets !== undefined && <>, pojechało {r.loadedPallets} pal.</>}
+          </>
+        )}
+        {r.status === 'released' && !r.fieldId && <span className="late"> · czeka na pole odkładcze</span>}
+        {r.status === 'released' && pickedAll(t) && <span className="ok"> · skompletowana</span>}
+        {r.status === 'released' && !pickedAll(t) && forecast?.routes[r.id] && <FinishAt at={forecast.routes[r.id].finishAt} deadline={pickDeadline(r)} />}
+        <TruckState route={r} now={now} queue={queue} desks={desks} />
+      </span>
+      {r.status !== 'planned' && (
+        <span className="row bars">
+          <RouteBar route={r} t={t} inOffice={inOffice(r.id)} />
+        </span>
+      )}
+      <Problems t={t} />
+      <div className="route-actions">
+        {r.status === 'released' && r.truck?.stage === 'docked' && !r.paperwork && (
           <button
             type="button"
             className="release route-release"
-            onClick={() => onReleaseRoute(r.id)}
-            title="Puszcza tę trasę od razu (w trybie „na czas” ponad limit). Towar rezerwuje się teraz – przed trasami, które jeszcze czekają."
+            disabled={r.departRequested}
+            onClick={() => onDepartNow(r.id)}
+            title="Kończy załadunek: TIR pojedzie z tym, co ma (poczeka tylko na paletę wiezioną właśnie na pole), po dokumentach w biurze. Reszta to brak."
           >
-            Puść teraz
+            {r.departRequested ? 'Kończy załadunek…' : 'Odjazd teraz'}
+          </button>
+        )}
+        {r.status === 'released' && r.paperwork && queue.indexOf(r.id) >= Math.max(1, desks) && (
+          <>
+            <button
+              type="button"
+              className="release route-release"
+              onClick={() => onPrioritize(r.id, 'urgent')}
+              title="Biuro od razu bierze dokumenty tej trasy. Przerwane dokumenty innej trasy czekają zaraz za nią i potem idą dalej od miejsca, w którym stanęły."
+            >
+              Pilne
+            </button>
+            <button
+              type="button"
+              className="release route-release"
+              disabled={r.paperwork.priority === 'next'}
+              onClick={() => onPrioritize(r.id, 'next')}
+              title="Trasa staje w kolejce zaraz za dokumentami, które biuro robi teraz (i za wcześniej oznaczonymi jako „Następna”)."
+            >
+              Następna
+            </button>
+          </>
+        )}
+        {r.status === 'released' && !r.paperwork && !r.loadDone && topBumped?.id !== r.id && !pickedAll(t) && (
+          <button
+            type="button"
+            className="release route-release"
+            onClick={() => onBumpRoute(r.id)}
+            title="Palety tej trasy przeskakują kolejkę kompletacji we wszystkich podstrefach (po trasach danych na początek później). Kompletatorzy dokańczają bieżące palety."
+          >
+            Na początek
+          </button>
+        )}
+        {r.status === 'released' && !r.paperwork && !pickedAll(t) && (
+          <button
+            type="button"
+            className="release route-release"
+            onClick={() => onPauseRoute(r.id, !r.paused)}
+            title={
+              r.paused
+                ? 'Kompletatorzy znów biorą palety tej trasy.'
+                : 'Kompletatorzy nie biorą nowych palet tej trasy; zaczęte (także na P&D) jadą do końca. Trasa i tak odjedzie o cut-off.'
+            }
+          >
+            {r.paused ? 'Wznów kompletację' : 'Wstrzymaj kompletację'}
           </button>
         )}
       </div>
-      {open && (
-        <div className="route-details">
-          <span className="row muted">
-            {r.truck && r.truck.stage !== 'gone' && r.truckArrivedAt != null && <span className="plate" title="Tablica rejestracyjna TIR-a – taka jest na planie.">{truckPlate(seed, r.id)}</span>}
-            {os.length} {plural(os.length, 'sklep', 'sklepy', 'sklepów')}
-            {r.fieldId && r.status !== 'departed' && (
-              <>
-                {' '}
-                · pole {r.fieldId}{r.fieldId.startsWith('WB') ? ' (bufor)' : ''}, na polu {palletsOnField(r, world)} pal.
-              </>
-            )}
-            {r.dockId && (
-              <>
-                {' '}
-                · brama {r.dockId}
-                {r.status === 'released' && r.truck?.stage === 'docked' && <>, na naczepie {world.locations[r.dockId]?.palletIds.length ?? 0}</>}
-                {r.status === 'departed' && r.loadedPallets !== undefined && <>, pojechało {r.loadedPallets} pal.</>}
-              </>
-            )}
-            {r.status === 'released' && !r.fieldId && <span className="late"> · czeka na pole odkładcze</span>}
-            {r.status === 'released' && pickedAll(t) && <span className="ok"> · skompletowana</span>}
-            {r.status === 'released' && !pickedAll(t) && forecast?.routes[r.id] && <FinishAt at={forecast.routes[r.id].finishAt} deadline={pickDeadline(r)} />}
-            <TruckState route={r} now={now} queue={queue} routes={allRoutes} desks={desks} />
-          </span>
-          {r.status !== 'planned' && (
-            <span className="row bars">
-              <RouteBar route={r} t={t} world={world} inOffice={inOffice(r.id)} />
-            </span>
-          )}
-          <Problems t={t} />
-          <div className="route-actions">
-            {r.status === 'released' && r.truck?.stage === 'docked' && !r.paperwork && (
-              <button
-                type="button"
-                className="release route-release"
-                disabled={r.departRequested}
-                onClick={() => onDepartNow(r.id)}
-                title="Kończy załadunek: TIR pojedzie z tym, co ma (poczeka tylko na paletę wiezioną właśnie na pole), po dokumentach w biurze. Reszta to brak."
-              >
-                {r.departRequested ? 'Kończy załadunek…' : 'Odjazd teraz'}
-              </button>
-            )}
-            {r.status === 'released' && r.paperwork && queue.indexOf(r.id) >= Math.max(1, desks) && (
-              <>
-                <button
-                  type="button"
-                  className="release route-release"
-                  onClick={() => onPrioritize(r.id, 'urgent')}
-                  title="Biuro od razu bierze dokumenty tej trasy. Przerwane dokumenty innej trasy czekają zaraz za nią i potem idą dalej od miejsca, w którym stanęły."
-                >
-                  Pilne
-                </button>
-                <button
-                  type="button"
-                  className="release route-release"
-                  disabled={r.paperwork.priority === 'next'}
-                  onClick={() => onPrioritize(r.id, 'next')}
-                  title="Trasa staje w kolejce zaraz za dokumentami, które biuro robi teraz (i za wcześniej oznaczonymi jako „Następna”)."
-                >
-                  Następna
-                </button>
-              </>
-            )}
-            {r.status === 'released' && !r.paperwork && !r.loadDone && topBumped?.id !== r.id && !pickedAll(t) && (
-              <button
-                type="button"
-                className="release route-release"
-                onClick={() => onBumpRoute(r.id)}
-                title="Palety tej trasy przeskakują kolejkę kompletacji we wszystkich podstrefach (po trasach danych na początek później). Kompletatorzy dokańczają bieżące palety."
-              >
-                Na początek
-              </button>
-            )}
-            {r.status === 'released' && !r.paperwork && !pickedAll(t) && (
-              <button
-                type="button"
-                className="release route-release"
-                onClick={() => onPauseRoute(r.id, !r.paused)}
-                title={
-                  r.paused
-                    ? 'Kompletatorzy znów biorą palety tej trasy.'
-                    : 'Kompletatorzy nie biorą nowych palet tej trasy; zaczęte (także na P&D) jadą do końca. Trasa i tak odjedzie o cut-off.'
-                }
-              >
-                {r.paused ? 'Wznów kompletację' : 'Wstrzymaj kompletację'}
-              </button>
-            )}
-          </div>
-          {!r.dockId && r.truck?.stage === 'parked' && (
-            <FreeDockPicker route={r} world={world} routes={allRoutes} closedDocks={closedDocks} onSend={sendRouteTruck} />
-          )}
-          <RouteStores route={r} orders={os} world={world} />
-        </div>
+      {!r.dockId && r.truck?.stage === 'parked' && (
+        <FreeDockPicker route={r} />
       )}
-    </li>
+      <RouteStores route={r} orders={os} />
+    </div>
   );
 }
 
 /** „Podstaw TIR-a pod bramę”: wolne bramy WZ (jak u dyspozytora) – otwarte i bez TIR-a trasy w toku. */
-function FreeDockPicker({ route: r, world, routes, closedDocks, onSend }: { route: Route; world: SimWorldData; routes: Route[]; closedDocks: string[]; onSend: (routeId: string, dockId: string) => void }) {
+function FreeDockPicker({ route: r }: { route: Route }) {
+  const world = useSimStore((s) => s.world);
+  const routes = useSimStore((s) => s.routes);
+  const closedDocks = useSimStore((s) => s.snapshot?.closedDocks ?? NO_QUEUE);
+  const onSend = useSimStore((s) => s.sendRouteTruck);
+  if (!world) return null;
   const held = new Set(routes.flatMap((x) => (x.status !== 'departed' && x.dockId ? [x.dockId] : [])));
   const freeDocks = world.layout.docks
     .filter((d) => d.kind === 'outbound' && !held.has(d.id) && !closedDocks.includes(d.id))
@@ -617,7 +667,9 @@ function FreeDockPicker({ route: r, world, routes, closedDocks, onSend }: { rout
  * Pasek trasy: kompletacja (kartony, niebieski) → załadunek (palety na naczepie z palet trasy,
  * pomarańczowy) → wszystko zrobione (zielony). Odjechała niepełna – czerwony.
  */
-function RouteBar({ route: r, t, world, inOffice }: { route: Route; t: Totals; world: SimWorldData; inOffice: boolean }) {
+function RouteBar({ route: r, t, inOffice }: { route: Route; t: Totals; inOffice: boolean }) {
+  const world = useSimStore((s) => s.world);
+  if (!world) return null;
   if (r.status === 'departed') {
     const full = t.missing === 0;
     return <Bar label="kartony" value={t.picked} total={t.cartons} tone={full ? 'done' : 'short'} />;
@@ -680,7 +732,8 @@ function paperworkPlace(queue: string[], routes: Route[], routeId: string, now: 
 }
 
 /** Gdzie jest TIR trasy (albo jej dokumenty w biurze); po odjeździe – spóźnienie. */
-function TruckState({ route: r, now, queue, routes, desks }: { route: Route; now: number; queue: string[]; routes: Route[]; desks: number }) {
+function TruckState({ route: r, now, queue, desks }: { route: Route; now: number; queue: string[]; desks: number }) {
+  const routes = useSimStore((s) => s.routes);
   if (r.status === 'departed') {
     const late = r.departedAt !== null ? Math.floor((r.departedAt - r.cutoff) / 60) : 0;
     return late > 0 ? <span className="late"> · odjechała {late} min po cut-off</span> : null;
@@ -729,7 +782,7 @@ function FinishAt({ at, deadline }: { at: number | null; deadline: number }) {
 }
 
 /** Sklepy trasy w kolejności rozwożenia; klik w sklep z problemem rozwija listę produktów. */
-function RouteStores({ route, orders, world }: { route: Route; orders: OrderSummary[]; world: SimWorldData }) {
+function RouteStores({ route, orders }: { route: Route; orders: OrderSummary[] }) {
   const [openOrderId, setOpenOrderId] = useState<string | null>(null);
   return (
     <div className="details">
@@ -747,7 +800,6 @@ function RouteStores({ route, orders, world }: { route: Route; orders: OrderSumm
                 order={o}
                 open={open}
                 issues={issues}
-                world={world}
                 onToggle={() => setOpenOrderId(open ? null : o.id)}
               />
             );
@@ -763,14 +815,12 @@ function StoreRows({
   order: o,
   open,
   issues,
-  world,
   onToggle,
 }: {
   index: number;
   order: OrderSummary;
   open: boolean;
   issues: number;
-  world: SimWorldData;
   onToggle: () => void;
 }) {
   return (
@@ -798,7 +848,7 @@ function StoreRows({
         o.problems.map((p) => (
           <tr key={p.skuId} className="problem">
             <td colSpan={3}>
-              <ProblemLine p={p} world={world} />
+              <ProblemLine p={p} />
             </td>
           </tr>
         ))}
@@ -816,9 +866,9 @@ const REPLENISH_TEXT: Record<ProductProblem['replenish'], string> = {
  * Jeden produkt z problemem: nazwa (klik – towar w zakładce „Towar” i jego miejsca na planie),
  * zebrano/zamówiono, czego brakuje i dlaczego, a przy dobraniu – co z uzupełnieniem.
  */
-function ProblemLine({ p, world }: { p: ProductProblem; world: SimWorldData }) {
+function ProblemLine({ p }: { p: ProductProblem }) {
   const selectSku = useSelectionStore((s) => s.selectSku);
-  const name = world.skus[p.skuId]?.name ?? p.skuId;
+  const name = useSimStore((s) => s.world?.skus[p.skuId]?.name) ?? p.skuId;
   const parts: string[] = [];
   if (p.noStock > 0) parts.push(`brak w magazynie ${p.noStock}`);
   if (p.short > 0) parts.push(`do dobrania ${p.short}`);

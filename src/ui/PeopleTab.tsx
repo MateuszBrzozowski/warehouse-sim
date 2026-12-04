@@ -54,7 +54,6 @@ export function PeopleTab() {
   const workers = useSimStore((s) => s.snapshot?.workers ?? NO_WORKERS);
   const candidates = useSimStore((s) => s.snapshot?.candidates ?? NO_CANDIDATES);
   const now = useSimStore((s) => s.snapshot?.time ?? 0);
-  const vehicles = useSimStore((s) => s.vehicles);
   const desks = useSimStore((s) => s.snapshot?.officeDesks ?? 0);
   const queue = useSimStore((s) => s.snapshot?.paperworkQueue.length ?? 0);
 
@@ -75,21 +74,22 @@ export function PeopleTab() {
       </p>
       {desks === 0 && queue > 0 && <p className="warning">Nikogo nie ma w biurze – trasy czekają na dokumenty.</p>}
 
-      <ShiftPlan workers={workers} vehicles={vehicles} current={current} />
+      <ShiftPlan workers={workers} current={current} />
       <ForecastTable />
       <AgencyOrder now={now} />
       <Market candidates={candidates} now={now} />
 
       <h4>Pracownicy</h4>
       {[current, ...SHIFTS.filter((s) => s !== current)].map((s) => (
-        <ShiftGroup key={s} shift={s} current={s === current} workers={workers.filter((w) => w.shift === s)} vehicles={vehicles} now={now} />
+        <ShiftGroup key={s} shift={s} current={s === current} workers={workers.filter((w) => w.shift === s)} now={now} />
       ))}
     </section>
   );
 }
 
 /** Plan zmian: ilu ludzi jest przydzielonych do każdej zmiany (według głównego uprawnienia) na tle liczby wózków. */
-function ShiftPlan({ workers, vehicles, current }: { workers: Worker[]; vehicles: Equipment[]; current: Shift }) {
+function ShiftPlan({ workers, current }: { workers: Worker[]; current: Shift }) {
+  const vehicles = useSimStore((s) => s.vehicles);
   return (
     <table className="shift-plan">
       <thead>
@@ -216,21 +216,34 @@ function Market({ candidates, now }: { candidates: Candidate[]; now: number }) {
   );
 }
 
-function ShiftGroup({ shift, current, workers, vehicles, now }: { shift: Shift; current: boolean; workers: Worker[]; vehicles: Equipment[]; now: number }) {
+/**
+ * Zmiana: lista ludzi liczy się tylko rozwinięta (4.12). Wózków nie podajemy w propsach – React w trybie
+ * dev porównuje zmienione propsy w głąb, a każdy wiersz dostawał całą flotę przy każdej migawce.
+ */
+function ShiftGroup({ shift, current, workers, now }: { shift: Shift; current: boolean; workers: Worker[]; now: number }) {
+  const [open, setOpen] = useState(current);
+  // Jak dotąd: o zmianie zmiany rozwija się bieżąca, a poprzednia zwija.
+  const [wasCurrent, setWasCurrent] = useState(current);
+  if (wasCurrent !== current) {
+    setWasCurrent(current);
+    setOpen(current);
+  }
   const order = (w: Worker) => PERMITS.indexOf(w.permits[0]);
   const sorted = [...workers].sort((a, b) => order(a) - order(b) || (a.id < b.id ? -1 : 1));
   return (
-    <details className="shift-group" open={current}>
+    <details className="shift-group" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
         <strong>{SHIFT_NAME[shift]}</strong>
         {current && <span className="now-tag">teraz</span>}
         <span className="muted"> · {workers.length} osób</span>
       </summary>
-      <ul className="people">
-        {sorted.map((w) => (
-          <PersonRow key={w.id} w={w} vehicles={vehicles} now={now} />
-        ))}
-      </ul>
+      {open && (
+        <ul className="people">
+          {sorted.map((w) => (
+            <PersonRow key={w.id} w={w} now={now} />
+          ))}
+        </ul>
+      )}
     </details>
   );
 }
@@ -251,7 +264,8 @@ function stateText(w: Worker, now: number): string {
   return where;
 }
 
-function PersonRow({ w, vehicles, now }: { w: Worker; vehicles: Equipment[]; now: number }) {
+function PersonRow({ w, now }: { w: Worker; now: number }) {
+  const vehicles = useSimStore((s) => s.vehicles);
   const assignOperator = useSimStore((s) => s.assignOperator);
   const moveWorkerShift = useSimStore((s) => s.moveWorkerShift);
   const dismissWorker = useSimStore((s) => s.dismissWorker);
