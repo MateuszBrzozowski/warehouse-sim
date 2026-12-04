@@ -8,11 +8,13 @@ import { useSimStore } from '../store/simStore';
 import { type TabletApp, useTabletStore } from '../store/tabletStore';
 import { DocksPanel } from './DocksPanel';
 import { PickingApp } from './PickingApp';
+import { YardApp } from './YardApp';
 import './Tablet.css';
 
 const APPS: { id: TabletApp; icon: string; label: string }[] = [
   { id: 'picking', icon: '📦', label: 'Kompletacja' },
   { id: 'docks', icon: '🚚', label: 'Doki' },
+  { id: 'yard', icon: '🅿️', label: 'Plac' },
 ];
 
 export function Tablet() {
@@ -74,6 +76,7 @@ export function Tablet() {
             </header>
             <div className="tablet-app-body">
               {(open || shown) && app === 'picking' && <PickingApp />}
+              {(open || shown) && app === 'yard' && <YardApp />}
               {(open || shown) && app === 'docks' && (
                 // Klasy zakładki „Plac” – karty doków wyglądają tak samo jak w pasku.
                 <div className="inbound-tab yard-tab docks-app">

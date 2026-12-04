@@ -8,7 +8,7 @@ import type { PaperworkPlace } from '../sim/systems/paperwork';
 import { deskFinishTimes } from '../sim/systems/paperwork';
 import { truckPlate } from '../sim/plates';
 import { formatClock } from '../sim/time';
-import { useSelectionStore } from '../store/selectionStore';
+import { showTruckInTablet } from './truckLinks';
 import { useSimStore } from '../store/simStore';
 import { releaseDeadline } from './truckDeadlines';
 
@@ -31,7 +31,6 @@ export function OfficePanel() {
   const routes = useSimStore((s) => s.routes);
   const movePaperwork = useSimStore((s) => s.movePaperwork);
   const startPaperwork = useSimStore((s) => s.startPaperwork);
-  const showTruckOnYard = useSelectionStore((s) => s.showTruckOnYard);
   if (!snapshot) return <p className="hint">Generowanie magazynu…</p>;
 
   const now = snapshot.time;
@@ -91,7 +90,7 @@ export function OfficePanel() {
                 <div className="row">
                   <span className={`doc-badge doc-${d.kind.toLowerCase()}`}>{d.kind}</span>
                   <span className="plate">{plate(d.id)}</span>
-                  <button type="button" className="link" onClick={() => showTruckOnYard(d.id)} title="Pokaż TIR-a w zakładce „Plac”">
+                  <button type="button" className="link" onClick={() => showTruckInTablet(d.id)} title="Pokaż TIR-a w tablecie">
                     {name(d)}
                   </button>
                 </div>
@@ -134,7 +133,7 @@ export function OfficePanel() {
               <div className="row">
                 <span className={`doc-badge doc-${d.kind.toLowerCase()}`}>{d.kind}</span>
                 <span className="plate">{plate(d.id)}</span>
-                <button type="button" className="link" onClick={() => showTruckOnYard(d.id)}>
+                <button type="button" className="link" onClick={() => showTruckInTablet(d.id)}>
                   {name(d)}
                 </button>
               </div>

@@ -7,7 +7,7 @@ import { formatAddress, formatBayId, isLocationAddress, parseAddress } from '../
 import { useSimStore } from './simStore';
 
 export type GoToResult = 'ok' | 'invalid' | 'notFound';
-export type PanelTab = 'location' | 'sku' | 'yard' | 'reach' | 'office' | 'inbound' | 'outbound' | 'people' | 'results';
+export type PanelTab = 'location' | 'sku' | 'reach' | 'office' | 'inbound' | 'outbound' | 'people' | 'results';
 
 /** Prośba o wycentrowanie widoku; seq rośnie, żeby ponowne „Idź do” też działało. */
 export type FocusRequest = { seq: number } & ({ bayId: Id } | { x: number; y: number });
@@ -17,10 +17,6 @@ export type CameraRequest = { seq: number } & ({ kind: 'fit' } | { kind: 'follow
 
 interface SelectionStore {
   panelTab: PanelTab;
-  /** Okienko TIR-a na planie (klik w ciężarówkę) – karta z zakładki „Plac”, jedzie razem z TIR-em. */
-  truckPopup: { truckId: Id } | null;
-  openTruckPopup: (truckId: Id) => void;
-  closeTruckPopup: () => void;
   /** Okienko biura na planie (klik w „Biuro i socjal”). */
   officePopup: { x: number; y: number } | null;
   openOfficePopup: (x: number, y: number) => void;
@@ -39,12 +35,10 @@ interface SelectionStore {
   moveVehicleId: Id | null;
   focusRequest: FocusRequest | null;
   cameraRequest: CameraRequest | null;
-  /** TIR zaznaczony na placu (zakładka Plac) – klik w niego na planie. */
+  /** TIR zaznaczony (klik w niego na planie albo odnośnik) – obwódka na mapie i w „Placu”. */
   selectedTruckId: Id | null;
   /** Prośba o przewinięcie panelu do elementu o tym id (seq jak wyżej). */
   scrollRequest: { elementId: string; seq: number } | null;
-  /** Klik w TIR-a na planie: zakładka Plac, przewinięcie do jego karty. */
-  showTruckOnYard: (truckId: Id) => void;
   /** Link z karty TIR-a: dostawa – Przyjęcia, trasa – Wysyłki, przewinięcie do niej. */
   openTruckInTab: (truckId: Id) => void;
   setPanelTab: (tab: PanelTab) => void;
@@ -69,11 +63,8 @@ interface SelectionStore {
 
 export const useSelectionStore = create<SelectionStore>((set, get) => ({
   panelTab: 'location',
-  truckPopup: null,
-  openTruckPopup: (truckId) => set({ truckPopup: { truckId }, selectedTruckId: truckId, officePopup: null }),
-  closeTruckPopup: () => set({ truckPopup: null }),
   officePopup: null,
-  openOfficePopup: (x, y) => set({ officePopup: { x, y }, truckPopup: null }),
+  openOfficePopup: (x, y) => set({ officePopup: { x, y } }),
   closeOfficePopup: () => set({ officePopup: null }),
   selectedBayId: null,
   selectedLocationId: null,
@@ -87,9 +78,6 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
   cameraRequest: null,
   selectedTruckId: null,
   scrollRequest: null,
-
-  showTruckOnYard: (truckId) =>
-    set({ panelTab: 'yard', selectedTruckId: truckId, scrollRequest: { elementId: `yard-${truckId}`, seq: (get().scrollRequest?.seq ?? 0) + 1 } }),
 
   openTruckInTab: (truckId) => {
     const isRoute = useSimStore.getState().routes.some((r) => r.id === truckId);

@@ -16,7 +16,6 @@ import { PeopleTab } from './PeopleTab';
 import { ResultsTab } from './ResultsTab';
 import { OfficePanel } from './OfficePanel';
 import { ReachTab } from './ReachTab';
-import { YardTab } from './YardTab';
 import './LocationPanel.css';
 
 const TYPE_LABELS: Record<Location['type'], string> = {
@@ -52,9 +51,6 @@ export function LocationPanel() {
         <button type="button" className={tab === 'sku' ? 'is-active' : undefined} onClick={() => setTab('sku')}>
           Towar
         </button>
-        <button type="button" className={tab === 'yard' ? 'is-active' : undefined} onClick={() => setTab('yard')}>
-          Plac
-        </button>
         <button type="button" className={tab === 'reach' ? 'is-active' : undefined} onClick={() => setTab('reach')} title="Reach trucki: uzupełnianie i kolejka uzupełnień">
           Wózki RT
         </button>
@@ -74,7 +70,7 @@ export function LocationPanel() {
           Wyniki
         </button>
       </nav>
-      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'yard' ? <YardTab /> : tab === 'reach' ? <ReachTab /> : tab === 'office' ? <OfficePanel /> : tab === 'inbound' ? <InboundTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
+      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'reach' ? <ReachTab /> : tab === 'office' ? <OfficePanel /> : tab === 'inbound' ? <InboundTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
     </aside>
   );
 }

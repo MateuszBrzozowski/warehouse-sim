@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { PICK_AISLES } from '../sim/wms/pickZones';
 
-export type TabletApp = 'picking' | 'docks';
+export type TabletApp = 'picking' | 'docks' | 'yard';
 /** Sortowanie kompletatorów w tablecie: numer, wprawa (najlepsi na górze), praca (najmniej na górze). */
 export type KpSort = 'id' | 'skill' | 'work';
 /** Sortowanie alej: kolejność hali albo najwięcej czasu / palet / przystanków na górze. */
@@ -43,6 +43,10 @@ interface TabletStore {
   focusDock: { dockId: string; seq: number } | null;
   /** Klik w dok na mapie: otwiera „Doki” na tym doku. */
   showDock: (dockId: string) => void;
+  /** Prośba o przewinięcie „Placu” do karty TIR-a i jedno mrugnięcie (seq jak wyżej). */
+  focusTruck: { truckId: string; seq: number } | null;
+  /** Klik w TIR-a na placu (mapa, biuro): otwiera „Plac” na jego karcie. */
+  showTruck: (truckId: string) => void;
   /** Klik w aleję albo grupę na mapie: otwiera „Kompletację” z nimi zaznaczonymi. */
   showAisles: (aisles: string[]) => void;
 }
@@ -81,6 +85,8 @@ export const useTabletStore = create<TabletStore>((set) => ({
   setSelectedAisles: (aisles) => set({ selectedAisles: sorted(aisles), anchorAisle: null }),
   focusAisle: null,
   focusDock: null,
+  focusTruck: null,
+  showTruck: (truckId) => set((s) => ({ open: true, app: 'yard', focusTruck: { truckId, seq: (s.focusTruck?.seq ?? 0) + 1 } })),
   showDock: (dockId) => set((s) => ({ open: true, app: 'docks', focusDock: { dockId, seq: (s.focusDock?.seq ?? 0) + 1 } })),
   showAisles: (aisles) =>
     set((s) => ({

@@ -7,7 +7,7 @@ import { plannedTruckArrival } from '../sim/systems/yard';
 import { formatClock } from '../sim/time';
 import { useSimStore } from '../store/simStore';
 import { useTabletStore } from '../store/tabletStore';
-import { freeDockIds, seriesHint } from './dockUtils';
+import { freeDockIds, seriesDockFor, seriesHint } from './dockUtils';
 import { TruckTimes } from './TruckTimes';
 
 const hhmm = (t: number) => formatClock(t).slice(0, 5);
@@ -170,15 +170,29 @@ export function TruckCard({ item, onLook }: { item: YardItem; onLook?: () => voi
       const n = r.fieldId ? Number(r.fieldId.slice(3)) : 0;
       return [...free.outbound].sort((a, b) => Math.abs(Number(a.slice(3)) - n) - Math.abs(Number(b.slice(3)) - n) || a.localeCompare(b));
     };
-    const ids = item.kind === 'inbound' ? free.inbound : item.r.dockId ? [item.r.dockId] : near(item.r);
+    // Dostawa: najpierw dok jej serii (gdy wolny), potem reszta po kolei.
+    const series = item.kind === 'inbound' ? seriesDockFor(world, snapshot, appointments, item.a) : null;
+    const ids =
+      item.kind === 'inbound'
+        ? [...free.inbound].sort((a, b) => Number(b === series) - Number(a === series))
+        : item.r.dockId
+          ? [item.r.dockId]
+          : near(item.r);
+    const suggested = item.kind === 'inbound' ? series : suggestedDoor(item.r);
+    // „Podstaw tutaj” (4.12): wybór doku na karcie TIR-a, przy każdym ↗ – ten dok w „Dokach”.
     return (
-      <div className="assign">
-        <span>{item.kind === 'inbound' ? 'Dok przyjęć:' : 'Brama wysyłek:'}</span>
-        {ids.length === 0 && <span className="muted">brak wolnych</span>}
+      <div className="assign dock-picks">
+        <span>Podstaw pod:</span>
+        {ids.length === 0 && <span className="muted">{item.kind === 'inbound' ? 'brak wolnych doków PZ' : 'brak wolnych bram WZ'}</span>}
         {ids.map((id) => (
-          <button key={id} type="button" title={id} onClick={() => onPick(id)}>
-            {id.slice(3)}
-          </button>
+          <span key={id} className={`dock-pick${id === suggested ? ' is-suggested' : ''}`}>
+            <button type="button" title={id === suggested ? `${id} – podpowiedź` : id} onClick={() => onPick(id)}>
+              {id}
+            </button>
+            <button type="button" className="dock-link" title={`Pokaż ${id} w „Dokach”`} onClick={() => showDock(id)}>
+              ↗
+            </button>
+          </span>
         ))}
       </div>
     );

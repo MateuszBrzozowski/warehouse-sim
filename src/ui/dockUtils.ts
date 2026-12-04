@@ -31,6 +31,11 @@ export function seriesHint(world: SimWorldData, snapshot: SimSnapshot, appointme
   return busy ? { text: `${head} · jego kolej, dok jeszcze zajęty`, tone: 'muted' } : { text: `${head} · może podjechać`, tone: 'is-ontime' };
 }
 
+/** Dok serii dostawy (podpowiedź przy wyborze doku) albo null. */
+export function seriesDockFor(world: SimWorldData, snapshot: SimSnapshot, appointments: InboundAppointment[], a: InboundAppointment): string | null {
+  return seriesDockOf(seriesView(world, snapshot, appointments), a);
+}
+
 /** Kto ma kolejkę na doku (serie dostaw). */
 export function dockTurnOf(world: SimWorldData, snapshot: SimSnapshot, appointments: InboundAppointment[], dockId: string): InboundAppointment | null {
   return dockTurns(seriesView(world, snapshot, appointments)).get(dockId) ?? null;

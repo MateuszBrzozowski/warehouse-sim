@@ -11,7 +11,7 @@ import { aislesOf, groupAisles, PICK_AISLES } from '../sim/wms/pickZones';
 import { handoverIds } from './handovers';
 import { routeDockStages } from './routeDockStage';
 import { OfficePopup } from './OfficePopup';
-import { TruckPopup } from './TruckPopup';
+import { showTruckInTablet } from './truckLinks';
 import { VehicleCard } from './VehicleCard';
 import './HallView.css';
 
@@ -34,7 +34,7 @@ export function HallView() {
   const index = useWorldIndex();
   const selectedBayId = useSelectionStore((s) => s.selectedBayId);
   const selectedVehicleId = useSelectionStore((s) => s.selectedVehicleId);
-  const truckPopupId = useSelectionStore((s) => s.truckPopup?.truckId ?? null);
+  const selectedTruckId = useSelectionStore((s) => s.selectedTruckId);
   const focusRequest = useSelectionStore((s) => s.focusRequest);
   const cameraRequest = useSelectionStore((s) => s.cameraRequest);
   const panelTab = useSelectionStore((s) => s.panelTab);
@@ -64,7 +64,6 @@ export function HallView() {
       onBayClick: (bayId) => {
         const sel = useSelectionStore.getState();
         sel.closeOfficePopup();
-        sel.closeTruckPopup();
         // W trybie przenoszenia klik w puste miejsce nie gubi wybranej palety.
         if (bayId || !sel.moveSourcePalletId) sel.selectBay(bayId);
         sel.selectVehicle(null);
@@ -72,8 +71,8 @@ export function HallView() {
       // Klik w wózek na planie: zaznaczenie, przybliżenie i kamera za nim (widok się nie oddala).
       onVehicleClick: (id) => useSelectionStore.getState().followVehicle(id),
       onVehicleDoubleClick: (id) => useSelectionStore.getState().followVehicle(id),
-      // TIR (dostawa albo trasa) – okienko z jego kartą z zakładki „Plac”, przy ciężarówce.
-      onTruckClick: (id) => useSelectionStore.getState().openTruckPopup(id),
+      // TIR (dostawa albo trasa) – „Plac” w tablecie na jego karcie (pod dokiem: „Doki” na tym doku).
+      onTruckClick: (id) => showTruckInTablet(id),
       onPickAreaClick: (hit) => useTabletStore.getState().showAisles('aisle' in hit ? [hit.aisle] : groupAisles(hit.group)),
       // Klik w dok: okienko z tym, co „Plac” ma dla tego doku (bez przełączania zakładki).
       onDockClick: (id) => useTabletStore.getState().showDock(id),
@@ -200,8 +199,8 @@ export function HallView() {
   }, [selectedVehicleId]);
 
   useEffect(() => {
-    rendererRef.current?.setSelectedTruck(truckPopupId);
-  }, [truckPopupId]);
+    rendererRef.current?.setSelectedTruck(selectedTruckId);
+  }, [selectedTruckId]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -332,7 +331,6 @@ export function HallView() {
       </ul>
 
       <OfficePopup />
-      <TruckPopup />
       <VehicleCard />
     </div>
   );

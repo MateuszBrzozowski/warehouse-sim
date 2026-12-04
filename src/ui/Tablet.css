@@ -329,3 +329,124 @@
   margin: 2px 0;
   font-size: 13px;
 }
+
+/* --- Aplikacja „Plac”: cztery stałe kolumny w kolejności drogi TIR-a, każda przewija się sama --- */
+
+.tablet-app-body:has(> .yard-app) {
+  overflow: hidden;
+}
+
+.yard-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.yard-app .yard-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.yard-app .yard-top .dispatch {
+  margin: 0;
+}
+
+.yard-app .summary-line {
+  margin: 0;
+  font-size: 13px;
+}
+
+.yard-app .hint {
+  margin: 4px 0 6px;
+}
+
+.yard-app .yard-columns {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+}
+
+.yard-app .yard-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.yard-app .yard-col h4 {
+  margin: 0 0 6px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.yard-app .yard-col-scroll {
+  flex: 1;
+  min-height: 0;
+  padding-right: 4px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.yard-app .appointments {
+  gap: 6px;
+}
+
+.yard-app .appointments > li > button {
+  font-size: 13px;
+}
+
+/* TIR kliknięty na mapie: jedno mrugnięcie karty. */
+.yard-app .appointments > li.is-flash {
+  animation: dock-flash 1.2s ease-out 1;
+}
+
+/* Wybór doku na karcie TIR-a: dok + ↗ (ten dok w „Dokach”); podpowiedź wyróżniona. */
+.dock-picks {
+  flex-wrap: wrap;
+}
+
+.dock-picks .dock-pick {
+  display: inline-flex;
+}
+
+.dock-picks .dock-pick > button {
+  margin: 0;
+}
+
+.dock-picks .dock-pick > button:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.dock-picks .dock-pick > .dock-link {
+  margin-left: -1px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.dock-picks .dock-pick.is-suggested > button {
+  border-color: var(--accent);
+}
+
+.dock-picks .dock-pick.is-suggested > button:first-child {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  font-weight: 600;
+}
+
+/* Rodzaj TIR-a na karcie: dostawa (PZ) – niebieski, po trasę (WZ) – pomarańczowy, delikatnie (jak w „Dokach”). */
+.yard-app .appointments > li.is-pz > button {
+  border-left: 4px solid #3f7fd0;
+  background: color-mix(in srgb, #3f7fd0 12%, var(--panel));
+}
+
+.yard-app .appointments > li.is-wz > button {
+  border-left: 4px solid #e0892b;
+  background: color-mix(in srgb, #e0892b 12%, var(--panel));
+}
