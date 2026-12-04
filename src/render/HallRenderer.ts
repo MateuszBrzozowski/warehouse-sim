@@ -45,6 +45,12 @@ interface Label {
 /** Ramki i podpisy podstref: fiolet – nie myli się z kolorami stref, szarymi drogami ani zielenią odcinków. */
 const SUBZONE_LINE_COLOR = '#7c4dff';
 
+/** Status alei kompletacji na planie: nic nie trzeba, ktoś przypisany, praca bez nikogo. */
+export type AisleStatus = 'idle' | 'staffed' | 'nobody';
+const AISLE_STATUS_COLOR: Record<AisleStatus, string | null> = { idle: null, staffed: '#3fa66b', nobody: '#e0392b' };
+/** Pół szerokości pasa alei na planie (m): sama aleja i fronty regałów, bez styku z sąsiednią. */
+const AISLE_BAND_HALF_M = 2.4;
+
 export interface HallRendererOptions {
   onBayClick: (bayId: Id | null) => void;
   onVehicleClick: (vehicleId: Id) => void;
@@ -178,6 +184,13 @@ export class HallRenderer {
   private readonly routes = new Graphics();
   /** Przerywane ramki podstref kompletacji. */
   private readonly subzoneLines = new Graphics();
+  /** Statusy alej kompletacji (przełącznik „Statusy alej”): kolor całej alei. */
+  private readonly aisleStatusLayer = new Graphics();
+  /** Obwódka alei pod kursorem – sygnał, że klik otworzy tablet. */
+  private readonly aisleHoverLayer = new Graphics();
+  private aisleStatus = new Map<string, AisleStatus>();
+  private showAisleStatus = false;
+  private hoverAisle: string | null = null;
   /** Trasa zaznaczonego wózka – widoczna zawsze, także przy wyłączonych „Trasach”. */
   private readonly selectedRoute = new Graphics();
   /** Wózek, za którym jedzie kamera (dwuklik); przesunięcie widoku albo „Pokaż całą halę” kończy. */
@@ -267,7 +280,9 @@ export class HallRenderer {
       this.dockAlerts,
       this.skuMarks,
       this.bays,
+      this.aisleStatusLayer,
       this.subzoneLines,
+      this.aisleHoverLayer,
       this.emptyPickMarks,
       this.bufferMarks,
       this.highlight,
@@ -338,6 +353,45 @@ export class HallRenderer {
     this.showSubzones = show;
     this.subzoneLines.visible = show;
     this.applyCamera();
+  }
+
+  /** Statusy alej (kolor całej alei): widoczne / ukryte. */
+  setShowAisleStatus(show: boolean): void {
+    this.showAisleStatus = show;
+    this.redrawAisleStatus();
+  }
+
+  /** Status każdej alei kompletacji (liczony w UI z przydziału KP i pracy). */
+  setAisleStatus(status: Map<string, AisleStatus>): void {
+    this.aisleStatus = status;
+    if (this.showAisleStatus) this.redrawAisleStatus();
+  }
+
+  /** Pas alei na planie: aleja z frontami regałów po obu stronach (osie alej co 5,4 m). */
+  private aisleBand(key: string): { x: number; y: number; w: number; h: number } | null {
+    if (!this.layout) return null;
+    const a = aisleLanes(this.layout).find((l) => l.key === key);
+    return a ? { x: a.x1, y: a.y - AISLE_BAND_HALF_M, w: a.x2 - a.x1, h: 2 * AISLE_BAND_HALF_M } : null;
+  }
+
+  private redrawAisleStatus(): void {
+    const g = this.aisleStatusLayer;
+    g.clear();
+    if (!this.showAisleStatus) return;
+    for (const [key, st] of this.aisleStatus) {
+      const color = AISLE_STATUS_COLOR[st];
+      const b = color ? this.aisleBand(key) : null;
+      if (b && color) g.rect(b.x, b.y, b.w, b.h).fill({ color, alpha: 0.28 });
+    }
+  }
+
+  private setHoverAisle(key: string | null): void {
+    if (key === this.hoverAisle) return;
+    this.hoverAisle = key;
+    const g = this.aisleHoverLayer;
+    g.clear();
+    const b = key ? this.aisleBand(key) : null;
+    if (b) g.rect(b.x, b.y, b.w, b.h).fill({ color: '#ffd23f', alpha: 0.1 }).stroke({ width: 0.35, color: '#ffd23f', alpha: 0.95 });
   }
 
   /** Podgląd odcinków ruchu: włączony / wyłączony. */
@@ -1291,6 +1345,7 @@ export class HallRenderer {
 
     const onLeave = () => {
       this.hoverTruckId = null;
+      this.setHoverAisle(null);
       if (this.tooltip) this.tooltip.visible = false;
     };
 
@@ -1321,12 +1376,15 @@ export class HallRenderer {
     const dock = vehicle || truck ? null : this.dockAt(sx, sy);
     const bay = vehicle || truck || dock ? null : this.bayAt(sx, sy);
     const office = !vehicle && !truck && !dock && !bay && this.officeAt(sx, sy);
+    // Aleja kompletacji pod kursorem (nie gniazdo) – podświetlona, klik otworzy tablet.
+    const aisle = vehicle || truck || dock || bay || office ? null : this.pickAisleAt(sx, sy);
+    this.setHoverAisle(aisle);
     this.hoverTruckId = truck;
     // TIR: tablica, nie numer dostawy/trasy – po co przyjechał, gracz czyta przy rejestracji.
     const text =
       vehicle ?? (truck ? `TIR ${truckPlate(this.yardState.seed, truck)}` : null) ?? (dock ? `Dok ${dock}` : null) ?? bay?.id ?? (office ? 'Biuro – kolejka dokumentów' : null);
     this.tooltip.visible = text !== null;
-    if (this.app) this.app.canvas.style.cursor = text ? 'pointer' : '';
+    if (this.app) this.app.canvas.style.cursor = text || aisle ? 'pointer' : '';
     if (!text) return;
     this.tooltip.text = text;
     this.tooltip.position.set(Math.round(sx + 14), Math.round(sy + 14));

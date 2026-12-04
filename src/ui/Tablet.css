@@ -226,17 +226,106 @@
   font-size: 13px;
 }
 
-.docks-app .dock-empty {
+.docks-app .dock-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.docks-app .dock-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.docks-app .dock-slot.is-free {
+  border-style: dashed;
+  background: transparent;
+}
+
+.docks-app .dock-slot.is-closed {
+  opacity: 0.6;
+}
+
+.docks-app .dock-slot-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px dashed var(--border);
-  border-radius: 6px;
+  height: 26px;
   font-size: 13px;
 }
 
-.docks-app .dock-empty.is-closed {
-  opacity: 0.55;
+.docks-app .dock-slot-head .gap {
+  flex: 1;
+}
+
+.docks-app .one-line {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.docks-app .dock-slot-head button,
+.docks-app .buffer-toggle {
+  margin: 0;
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.docks-app .buffer-toggle {
+  align-self: flex-start;
+}
+
+.docks-app .dock-slot-head button:hover,
+.docks-app .buffer-toggle:hover {
+  border-color: var(--accent);
+}
+
+.docks-app .dock-buffer .row {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+
+.docks-app .dock-buffer button.link {
+  margin-left: 0;
+  padding: 0;
+  text-align: left;
+}
+
+/* Dok kliknięty na mapie: jedno mrugnięcie. */
+.docks-app .dock-slot.is-flash {
+  animation: dock-flash 1.2s ease-out 1;
+}
+
+@keyframes dock-flash {
+  0%,
+  40% {
+    border-color: #ffd23f;
+    box-shadow: 0 0 0 3px rgba(255, 210, 63, 0.75);
+  }
+  100% {
+    box-shadow: 0 0 0 3px rgba(255, 210, 63, 0);
+  }
+}
+
+.docks-app .dock-buffer p {
+  margin: 2px 0;
+  font-size: 13px;
 }

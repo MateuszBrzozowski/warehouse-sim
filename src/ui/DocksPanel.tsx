@@ -12,6 +12,10 @@ import { truckPlate } from '../sim/plates';
 import { formatClock } from '../sim/time';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
+import { useEffect, useState } from 'react';
+import { useTabletStore } from '../store/tabletStore';
+import { bufferIdsByDock, bufferState, DockBuffer } from './DockBuffer';
+import { dockTurnOf } from './dockUtils';
 import { TruckTimes } from './TruckTimes';
 import { releaseDeadline } from './truckDeadlines';
 
@@ -226,10 +230,9 @@ function PaperButtons({ label, onPick, finishAt, deadline, deadlineLabel }: {
   );
 }
 
-/** `dockId` – tylko ten dok (okienko doku na planie); bez – wszystkie doki (zakładka „Plac”). */
 /**
- * `dockId` – tylko ten dok (okienko doku na planie). `board` – tablica w tablecie (4.12): wszystkie
- * doki w dwóch kolumnach (PZ, WZ), każdy dok ma stałe miejsce, wolny jako cienki wiersz.
+ * Bez parametrów – wszystkie doki (zakładka „Plac”). `dockId` – tylko ten dok. `board` – tablica w tablecie (4.12): wszystkie
+ * doki w dwóch kolumnach (PZ, WZ), każdy dok ma stałe miejsce z nagłówkiem (zamknij/otwórz, bufor).
  */
 export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boolean } = {}) {
   const world = useSimStore((s) => s.world);
@@ -249,6 +252,22 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
   const startPaperwork = useSimStore((s) => s.startPaperwork);
   const focusPoint = useSelectionStore((s) => s.focusPoint);
   const selected = useSelectionStore((s) => s.selectedTruckId);
+  const setDockOpen = useSimStore((s) => s.setDockOpen);
+  const focusDock = useTabletStore((s) => s.focusDock);
+  // Rozwinięte bufory doków PZ w tablicy (przycisk „Pokaż bufor”).
+  const [buffersOpen, setBuffersOpen] = useState<Set<Id>>(() => new Set());
+  // Klik w dok na mapie: przewiń tablicę do doku i mrugnij nim raz.
+  useEffect(() => {
+    if (!board || !focusDock) return;
+    const el = document.getElementById(`dock-slot-${focusDock.dockId}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' });
+    el.classList.remove('is-flash');
+    void el.offsetWidth; // restart animacji przy ponownym kliknięciu tego samego doku
+    el.classList.add('is-flash');
+    // Prośba zużyta – ponowne otwarcie tabletu przyciskiem albo T już nie mruga (4.12).
+    useTabletStore.setState({ focusDock: null });
+  }, [board, focusDock]);
   if (!world || !snapshot) return null;
 
   const now = snapshot.time;
@@ -438,12 +457,53 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
   if (board) {
     const closed = new Set(snapshot.closedDocks);
     const docksOf = (k: Dock['kind']) => world.layout.docks.filter((d) => d.kind === k).sort((x, y) => x.number - y.number);
-    const empty = (d: Dock) => (
-      <li key={d.id} className={`dock-empty${closed.has(d.id) ? ' is-closed' : ''}`}>
-        <strong>{d.id}</strong>
-        <span className="muted">{closed.has(d.id) ? 'zamknięty' : (world.locations[d.id]?.palletIds.length ?? 0) > 0 ? 'bez TIR-a, palety przy bramie' : 'wolny'}</span>
-      </li>
-    );
+    const buffers = bufferIdsByDock(world.layout, world.locations);
+    // Dok w tablicy: nagłówek (stan, bufor, kolejka, zamknij/otwórz), karta TIR-a, a pod dokiem PZ – bufor.
+    const slot = (d: Dock, cards: React.ReactNode[]) => {
+      const isClosed = closed.has(d.id);
+      const pz = d.kind === 'inbound';
+      const bufLocs = pz ? (buffers.get(d.number) ?? []).map((id) => world.locations[id]).filter(Boolean) : [];
+      const buf = bufferState(bufLocs);
+      const turn = pz ? dockTurnOf(world, snapshot, appointments, d.id) : null;
+      const open = buffersOpen.has(d.id);
+      const state = isClosed ? 'zamknięty' : cards.length > 0 ? '' : (world.locations[d.id]?.palletIds.length ?? 0) > 0 ? 'bez TIR-a, palety przy bramie' : 'wolny';
+      return (
+        <li key={d.id} id={`dock-slot-${d.id}`} className={`dock-slot${isClosed ? ' is-closed' : ''}${cards.length === 0 ? ' is-free' : ''}`}>
+          <div className="dock-slot-head">
+            <strong>{d.id}</strong>
+            {state && <span className="muted">{state}</span>}
+            {pz && (
+              <span className="muted one-line">
+                bufor wolne {buf.free} z {buf.total}
+                {turn ? ` · kolejka: ${turn.id}` : ''}
+              </span>
+            )}
+            <span className="gap" />
+            <button type="button" onClick={() => setDockOpen(d.id, isClosed)} title={isClosed ? 'Dok znowu przyjmuje TIR-y' : 'Obecny TIR zostaje obsłużony, nowy nie podjedzie'}>
+              {isClosed ? 'Otwórz dok' : 'Zamknij dok'}
+            </button>
+          </div>
+          {cards.length > 0 && <ul className="appointments docks-list">{cards}</ul>}
+          {pz && (
+            <button
+              type="button"
+              className="buffer-toggle"
+              onClick={() =>
+                setBuffersOpen((s) => {
+                  const n = new Set(s);
+                  if (n.has(d.id)) n.delete(d.id);
+                  else n.add(d.id);
+                  return n;
+                })
+              }
+            >
+              {open ? 'Schowaj bufor' : 'Pokaż bufor'} ({buf.pallets} pal.) {open ? '▴' : '▾'}
+            </button>
+          )}
+          {pz && open && <DockBuffer locations={bufLocs} />}
+        </li>
+      );
+    };
     const column = (k: Dock['kind']) => {
       const docks = docksOf(k);
       const busy = k === 'inbound' ? inbound : outbound;
@@ -454,15 +514,8 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
             {k === 'inbound' ? 'Doki PZ – przyjęcia' : 'Doki WZ – wysyłki'} · zajęte {docks.filter((d) => taken.has(d.id)).length} z {docks.length}
           </h5>
           <div className="docks-col-scroll">
-            <ul className="appointments docks-list">
-              {docks.flatMap((d) => {
-                if (k === 'inbound') {
-                  const here = inbound.filter((a) => a.dockId === d.id);
-                  return here.length ? here.map(inboundCard) : [empty(d)];
-                }
-                const here = outbound.filter((r) => r.dockId === d.id);
-                return here.length ? here.map(routeCard) : [empty(d)];
-              })}
+            <ul className="dock-slots">
+              {docks.map((d) => slot(d, k === 'inbound' ? inbound.filter((a) => a.dockId === d.id).map(inboundCard) : outbound.filter((r) => r.dockId === d.id).map(routeCard)))}
             </ul>
           </div>
         </section>

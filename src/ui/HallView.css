@@ -374,3 +374,9 @@
   flex-direction: column;
   gap: 2px;
 }
+
+/* Przełączniki widoku (Drogi, Trasy, Odcinki, Podstrefy, Statusy alej): włączony widać od razu. */
+.hall-toolbar > button.is-active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}

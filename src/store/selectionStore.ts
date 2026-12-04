@@ -17,10 +17,6 @@ export type CameraRequest = { seq: number } & ({ kind: 'fit' } | { kind: 'follow
 
 interface SelectionStore {
   panelTab: PanelTab;
-  /** Okienko doku na planie (klik w dok) – przypięte do doku, przesuwa się z mapą. */
-  dockPopup: { dockId: Id } | null;
-  openDockPopup: (dockId: Id) => void;
-  closeDockPopup: () => void;
   /** Okienko TIR-a na planie (klik w ciężarówkę) – karta z zakładki „Plac”, jedzie razem z TIR-em. */
   truckPopup: { truckId: Id } | null;
   openTruckPopup: (truckId: Id) => void;
@@ -73,14 +69,11 @@ interface SelectionStore {
 
 export const useSelectionStore = create<SelectionStore>((set, get) => ({
   panelTab: 'location',
-  dockPopup: null,
-  openDockPopup: (dockId) => set({ dockPopup: { dockId }, officePopup: null, truckPopup: null }),
-  closeDockPopup: () => set({ dockPopup: null }),
   truckPopup: null,
-  openTruckPopup: (truckId) => set({ truckPopup: { truckId }, selectedTruckId: truckId, dockPopup: null, officePopup: null }),
+  openTruckPopup: (truckId) => set({ truckPopup: { truckId }, selectedTruckId: truckId, officePopup: null }),
   closeTruckPopup: () => set({ truckPopup: null }),
   officePopup: null,
-  openOfficePopup: (x, y) => set({ officePopup: { x, y }, dockPopup: null, truckPopup: null }),
+  openOfficePopup: (x, y) => set({ officePopup: { x, y }, truckPopup: null }),
   closeOfficePopup: () => set({ officePopup: null }),
   selectedBayId: null,
   selectedLocationId: null,

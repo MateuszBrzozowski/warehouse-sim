@@ -5,8 +5,8 @@ import type { Id, InboundAppointment, Route, YardTruck } from '../sim/model/type
 import { truckPlate } from '../sim/plates';
 import { plannedTruckArrival } from '../sim/systems/yard';
 import { formatClock } from '../sim/time';
-import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
+import { useTabletStore } from '../store/tabletStore';
 import { freeDockIds, seriesHint } from './dockUtils';
 import { TruckTimes } from './TruckTimes';
 
@@ -153,7 +153,7 @@ export function TruckCard({ item, onLook }: { item: YardItem; onLook?: () => voi
   const callTruck = useSimStore((s) => s.callTruck);
   const assignDock = useSimStore((s) => s.assignDock);
   const sendRouteTruck = useSimStore((s) => s.sendRouteTruck);
-  const openDockPopup = useSelectionStore((s) => s.openDockPopup);
+  const showDock = useTabletStore((s) => s.showDock);
   if (!world || !snapshot) return null;
   const now = snapshot.time;
   const t = item.truck;
@@ -229,8 +229,8 @@ export function TruckCard({ item, onLook }: { item: YardItem; onLook?: () => voi
       )}
       {dock && (t.stage === 'toDock' || t.stage === 'docked') && (
         <div className="assign">
-          <button type="button" onClick={() => openDockPopup(dock)}>
-            Okienko doku {dock}
+          <button type="button" onClick={() => showDock(dock)} title="Otwórz „Doki” w tablecie na tym doku">
+            Dok {dock} w tablecie
           </button>
         </div>
       )}

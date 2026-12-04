@@ -39,6 +39,10 @@ interface TabletStore {
   setSelectedAisles: (aisles: string[]) => void;
   /** Prośba o przewinięcie listy alej do tej alei (seq rośnie, żeby ponowny klik też działał). */
   focusAisle: { aisle: string; seq: number } | null;
+  /** Prośba o przewinięcie „Doków” do doku i jedno mrugnięcie (seq jak wyżej). */
+  focusDock: { dockId: string; seq: number } | null;
+  /** Klik w dok na mapie: otwiera „Doki” na tym doku. */
+  showDock: (dockId: string) => void;
   /** Klik w aleję albo grupę na mapie: otwiera „Kompletację” z nimi zaznaczonymi. */
   showAisles: (aisles: string[]) => void;
 }
@@ -76,12 +80,14 @@ export const useTabletStore = create<TabletStore>((set) => ({
   markAisles: (aisles, on) => set((s) => ({ selectedAisles: on ? sorted([...s.selectedAisles, ...aisles]) : s.selectedAisles.filter((k) => !aisles.includes(k)) })),
   setSelectedAisles: (aisles) => set({ selectedAisles: sorted(aisles), anchorAisle: null }),
   focusAisle: null,
+  focusDock: null,
+  showDock: (dockId) => set((s) => ({ open: true, app: 'docks', focusDock: { dockId, seq: (s.focusDock?.seq ?? 0) + 1 } })),
   showAisles: (aisles) =>
     set((s) => ({
       open: true,
       app: 'picking',
       selectedAisles: sorted(aisles),
       anchorAisle: aisles[0] ?? null,
-      focusAisle: aisles.length ? { aisle: aisles[0], seq: (s.focusAisle?.seq ?? 0) + 1 } : s.focusAisle,
+      focusAisle: aisles.length ? { aisle: aisles[0], seq: (s.focusAisle?.seq ?? 0) + 1 } : null,
     })),
 }));

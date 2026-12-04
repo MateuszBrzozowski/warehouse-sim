@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { pickFacesOf } from '../sim/wms/putaway';
 import { formatBayId } from '../sim/worldgen/address';
-import { HallRenderer, type ColorMode } from '../render/HallRenderer';
+import { HallRenderer, type AisleStatus, type ColorMode } from '../render/HallRenderer';
 import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { useTabletStore } from '../store/tabletStore';
 import { useWorldIndex } from '../store/worldIndex';
-import { groupAisles } from '../sim/wms/pickZones';
-import { DockPopup } from './DockPopup';
+import { aislesOf, groupAisles, PICK_AISLES } from '../sim/wms/pickZones';
 import { handoverIds } from './handovers';
 import { routeDockStages } from './routeDockStage';
 import { OfficePopup } from './OfficePopup';
@@ -26,6 +25,7 @@ export function HallView() {
   const [showLanes, setShowLanes] = useState(false);
   const [showRoutes, setShowRoutes] = useState(false);
   const [showSubzones, setShowSubzones] = useState(true);
+  const [showAisleStatus, setShowAisleStatus] = useState(false);
 
   const layout = useSimStore((s) => s.world?.layout ?? null);
   const vehicles = useSimStore((s) => s.vehicles);
@@ -63,7 +63,6 @@ export function HallView() {
     const renderer = new HallRenderer({
       onBayClick: (bayId) => {
         const sel = useSelectionStore.getState();
-        sel.closeDockPopup();
         sel.closeOfficePopup();
         sel.closeTruckPopup();
         // W trybie przenoszenia klik w puste miejsce nie gubi wybranej palety.
@@ -77,7 +76,7 @@ export function HallView() {
       onTruckClick: (id) => useSelectionStore.getState().openTruckPopup(id),
       onPickAreaClick: (hit) => useTabletStore.getState().showAisles('aisle' in hit ? [hit.aisle] : groupAisles(hit.group)),
       // Klik w dok: okienko z tym, co „Plac” ma dla tego doku (bez przełączania zakładki).
-      onDockClick: (id) => useSelectionStore.getState().openDockPopup(id),
+      onDockClick: (id) => useTabletStore.getState().showDock(id),
       // Klik w „Biuro i socjal”: okienko z kolejką dokumentów (to samo co zakładka „Biuro”).
       onOfficeClick: (x, y) => useSelectionStore.getState().openOfficePopup(x, y),
     });
@@ -231,6 +230,26 @@ export function HallView() {
   }, [showSubzones, layout]);
 
   useEffect(() => {
+    rendererRef.current?.setShowAisleStatus(showAisleStatus);
+  }, [showAisleStatus, layout]);
+
+  // Statusy alej (4.12): praca bez przypisanego KP – czerwona, ktoś przypisany – zielona.
+  // Liczone tylko przy włączonym przełączniku.
+  useEffect(() => {
+    if (!showAisleStatus) return;
+    const staffed = new Set<string>();
+    for (const v of vehicles) if (v.type === 'orderPicker' && v.operatorId) for (const a of aislesOf(v)) staffed.add(a);
+    const work = new Set<string>();
+    for (const t of tasks) {
+      if (t.type !== 'pick' || t.status === 'done' || t.status === 'cancelled') continue;
+      if (t.aisle) work.add(t.aisle);
+      for (const l of t.legs ?? []) work.add(l.aisle);
+    }
+    const status = new Map<string, AisleStatus>(PICK_AISLES.map((a) => [a, staffed.has(a) ? 'staffed' : work.has(a) ? 'nobody' : 'idle']));
+    rendererRef.current?.setAisleStatus(status);
+  }, [showAisleStatus, vehicles, tasks, layout]);
+
+  useEffect(() => {
     rendererRef.current?.setTraffic(snapshot?.traffic ?? null);
   }, [snapshot]);
 
@@ -273,6 +292,9 @@ export function HallView() {
         <button type="button" className={showSubzones ? 'is-active' : undefined} onClick={() => setShowSubzones((v) => !v)} title="Przerywane ramki i nazwy podstref (grup alej) kompletacji">
           Podstrefy
         </button>
+        <button type="button" className={showAisleStatus ? 'is-active' : undefined} onClick={() => setShowAisleStatus((v) => !v)} title="Statusy alej kompletacji: czerwona – jest praca, nikt nie przypisany; zielona – ktoś przypisany">
+          Statusy alej
+        </button>
         {moving && <span className="toolbar-hint">Kliknij gniazdo, potem lokację docelową w panelu</span>}
       </div>
 
@@ -309,7 +331,6 @@ export function HallView() {
         <li className="hint">Kółko: zoom · przytrzymaj kółko: przesuń · klik: zaznacz · klik w wózek: kamera za nim</li>
       </ul>
 
-      <DockPopup />
       <OfficePopup />
       <TruckPopup />
       <VehicleCard />

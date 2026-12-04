@@ -71,6 +71,7 @@ export function PickingApp() {
   useEffect(() => {
     if (!focusAisle) return;
     document.getElementById(`aisle-row-${focusAisle.aisle}`)?.scrollIntoView({ block: 'center' });
+    useTabletStore.setState({ focusAisle: null });
   }, [focusAisle]);
   if (!snapshot || !world) return <p className="muted">Generowanie magazynu…</p>;
 
