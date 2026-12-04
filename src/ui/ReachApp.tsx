@@ -14,6 +14,7 @@ import { tempoOn } from '../sim/worldgen/staff';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { useTabletStore } from '../store/tabletStore';
+import { Count } from './Count';
 import { rtAislesText, rtSavedText } from './rtJob';
 import './PickingApp.css';
 
@@ -39,15 +40,6 @@ interface AisleStat {
 }
 
 /** Liczba w kolumnie alei: zero – blada kreska, reszta – pogrubiona w „pigułce” (pilne na czerwono). */
-function Count({ n, urgent = false, quiet = false }: { n: number; urgent?: boolean; quiet?: boolean }) {
-  if (!n) return <span className="rt-count is-zero">–</span>;
-  return (
-    <span className="rt-count">
-      <b className={urgent ? 'is-urgent' : quiet ? 'is-quiet' : undefined}>{n}</b>
-    </span>
-  );
-}
-
 /** Robota RT, którą widać na karcie – w trakcie rozlokowania ta, do której wróci. */
 const jobOf = (e: Equipment): { work: ReplenishWork[]; aisles: string[] } =>
   e.putawayAppointmentId && e.replenishSaved ? e.replenishSaved : { work: e.replenishWork ?? [], aisles: e.replenishAisles ?? [] };

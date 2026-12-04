@@ -83,6 +83,20 @@ export function PeopleApp() {
 
       <div className="people-list">
         <h4>Pracownicy ({workers.length})</h4>
+        <div className="person person-cols">
+          <span>pracownik</span>
+          <span className="p-permits">
+            {PERMITS.map((p) => (
+              <span key={p} title={PERMIT_TITLE[p]}>
+                {PERMIT_LABEL[p]}
+              </span>
+            ))}
+          </span>
+          <span>teraz</span>
+          <span>stanowisko</span>
+          <span>zmiana</span>
+          <span />
+        </div>
         {[current, ...SHIFTS.filter((s) => s !== current)].map((s) => (
           <ShiftGroup key={s} shift={s} current={s === current} workers={workers.filter((w) => w.shift === s)} now={now} />
         ))}
@@ -285,56 +299,61 @@ function PersonRow({ w, now }: { w: Worker; now: number }) {
   const station = w.pendingStation !== undefined ? (w.pendingStation ?? '') : w.atDesk ? 'office' : (w.equipmentId ?? '');
   // Wózki, na które ma uprawnienia: wolne, jego obecny i zajęte (przesiadka po zadaniu tamtego).
   const options = vehicles.filter((v) => w.permits.includes(PERMIT_FOR[v.type])).sort((a, b) => (a.id < b.id ? -1 : 1));
+  // Dopiski do stanu – w wierszu ucinane, w całości w podpowiedzi.
+  const extra = [
+    w.manual && present && w.pendingStation === undefined ? 'ustawione ręcznie' : '',
+    w.nextShift && w.nextShiftAt !== undefined ? `potem na ${SHIFT_GEN[w.nextShift]}: ${when(w.nextShiftAt, now)}` : '',
+    w.released ? 'zwolniony – odchodzi po tej zmianie' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const stateTitle = `${stateText(w, now)}${extra ? ` · ${extra}` : ''}`;
   return (
+    // Jedna linia, stałe kolumny (4.12, gracz: wiersze łamały się różnie zależnie od uprawnień):
+    // imię · RT PT KP biuro (zawsze w tych samych miejscach) · co robi · stanowisko · zmiana · Zwolnij.
     <li className={`person is-${w.state}${w.leaving ? ' is-leaving' : ''}`}>
-      <div className="row">
+      <span className="p-name one-line" title={`${w.name}${agency ? ' – z agencji pracy tymczasowej, tylko na jedną zmianę' : ''}`}>
         <strong>{w.name}</strong>
-        {w.permits.map((p) => {
+        {agency && <span className="tag-agency"> ag.</span>}
+      </span>
+      <span className="p-permits">
+        {PERMITS.map((p) => {
+          if (!w.permits.includes(p)) return <span key={p} className="permit-tempo is-none" />;
           const tempo = Math.round(tempoOn(w, p) * 100);
           const days = w.skillDays?.[p] ?? w.daysWorked;
           return (
             <span key={p} className="permit-tempo">
               <PermitBadge p={p} />
-              <span
-                className={`tempo${tempo < 85 ? ' is-slow' : ''}`}
-                title={`${PERMIT_LABEL[p]}: tempo czynności ręcznych (skan, kartony, owijanie) ${tempo}% normy. Wprawa: ${days} ${days === 1 ? 'dzień' : 'dni'} na tym stanowisku; dojdzie do ${Math.round(w.productivityCap * 100)}%. Dzień wprawy daje zmiana z co najmniej 2 h na tym stanowisku.`}
-              >
-                {tempo}%
-              </span>
+              {p !== 'office' && (
+                <span
+                  className={`tempo${tempo < 85 ? ' is-slow' : ''}`}
+                  title={`${PERMIT_LABEL[p]}: tempo czynności ręcznych (skan, kartony, owijanie) ${tempo}% normy. Wprawa: ${days} ${days === 1 ? 'dzień' : 'dni'} na tym stanowisku; dojdzie do ${Math.round(w.productivityCap * 100)}%. Dzień wprawy daje zmiana z co najmniej 2 h na tym stanowisku.`}
+                >
+                  {tempo}%
+                </span>
+              )}
             </span>
           );
         })}
-        {agency && (
-          <span className="tag-agency" title="Z agencji pracy tymczasowej – tylko na jedną zmianę">
-            agencja
-          </span>
+      </span>
+      <span className="state one-line" title={stateTitle}>
+        {w.equipmentId && present ? (
+          <button type="button" className="link" onClick={() => followVehicle(w.equipmentId!)}>
+            {stateText(w, now)}
+          </button>
+        ) : (
+          stateText(w, now)
         )}
-      </div>
-      <div className="row">
-        <span className="state">
-          {w.equipmentId && present ? (
-            <button type="button" className="link" onClick={() => followVehicle(w.equipmentId!)}>
-              {stateText(w, now)}
-            </button>
-          ) : (
-            stateText(w, now)
-          )}
-          {w.manual && present && w.pendingStation === undefined && <span className="muted"> · ustawione ręcznie</span>}
-          {w.nextShift && w.nextShiftAt !== undefined && (
-            <span className="effect">
-              {' '}
-              · potem na {SHIFT_GEN[w.nextShift]}: {when(w.nextShiftAt, now)}
-            </span>
-          )}
-          {w.released && <span className="muted"> · zwolniony – odchodzi po tej zmianie</span>}
-        </span>
-      </div>
-      <div className="row actions">
+        {extra && <span className={w.nextShift ? 'effect' : 'muted'}> · {extra}</span>}
+      </span>
+      <span className="p-station">
         {present && !w.leaving && (
-          <label title="Stanowisko: wózek, na który ma uprawnienia. Zajęty wózek albo wózek w trakcie zadania – przesiadka po zadaniu.">
-            stanowisko{' '}
-            <select value={station} onChange={(e) => assignOperator(w.id, e.target.value === '' ? null : e.target.value)}>
-              <option value="">bez stanowiska</option>
+          <select
+            value={station}
+            onChange={(e) => assignOperator(w.id, e.target.value === '' ? null : e.target.value)}
+            title="Stanowisko: wózek, na który ma uprawnienia. Zajęty wózek albo wózek w trakcie zadania – przesiadka po zadaniu."
+          >
+              <option value="">brak</option>
               {w.permits.includes('office') && <option value="office">biuro</option>}
               {options.map((v) => (
                 <option key={v.id} value={v.id}>
@@ -342,21 +361,29 @@ function PersonRow({ w, now }: { w: Worker; now: number }) {
                   {v.operatorId && v.operatorId !== w.id ? ' (zajęty)' : ''}
                 </option>
               ))}
-            </select>
-          </label>
+          </select>
         )}
-        {!agency && (
-          <label title="Przeniesienie na inną zmianę: po bieżącej zmianie i co najmniej 11 h odpoczynku.">
-            zmiana{' '}
-            <select value={w.nextShift ?? w.shift} onChange={(e) => moveWorkerShift(w.id, e.target.value as Shift)}>
-              {SHIFTS.map((s) => (
-                <option key={s} value={s}>
-                  {SHIFT_NAME[s]}
-                </option>
-              ))}
-            </select>
-          </label>
+      </span>
+      <span className="p-shift">
+        {agency ? (
+          <span className="muted" title="Z agencji – pracuje tylko tę jedną zmianę">
+            tylko ta
+          </span>
+        ) : (
+          <select
+            value={w.nextShift ?? w.shift}
+            onChange={(e) => moveWorkerShift(w.id, e.target.value as Shift)}
+            title="Przeniesienie na inną zmianę: po bieżącej zmianie i co najmniej 11 h odpoczynku."
+          >
+            {SHIFTS.map((s) => (
+              <option key={s} value={s}>
+                {SHIFT_NAME[s]}
+              </option>
+            ))}
+          </select>
         )}
+      </span>
+      <span className="p-action">
         {agency && !present && (
           <button type="button" onClick={() => dismissWorker(w.id)} title="Anuluj zamówienie z agencji">
             Anuluj
@@ -372,7 +399,7 @@ function PersonRow({ w, now }: { w: Worker; now: number }) {
             Zwolnij
           </button>
         )}
-      </div>
+      </span>
     </li>
   );
 }

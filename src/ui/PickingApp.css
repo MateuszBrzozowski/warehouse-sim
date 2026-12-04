@@ -470,3 +470,62 @@
   font-weight: 400;
   color: var(--muted);
 }
+
+/* Lista alej Kompletacji jak tabela (4.12, prośba gracza): nagłówek kolumn, w wierszach liczby. */
+.aisle-row.pk-aisle-row,
+.aisle-group-head.pk-group-head {
+  display: grid;
+  grid-template-columns: 18px 46px 50px 60px 52px 68px 44px minmax(0, 1fr) 64px 30px;
+  gap: 8px;
+}
+
+.aisle-row.pk-cols {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  height: 24px;
+  margin: -8px -10px 4px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.aisle-row.pk-cols > span:nth-child(n + 3):nth-child(-n + 7),
+.aisle-row.pk-cols > span:nth-child(n + 9) {
+  text-align: center;
+}
+
+.picking-app .pk-group-head {
+  top: 16px;
+}
+
+.pk-time,
+.pk-pd,
+.pk-kp,
+.pk-rt {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pk-time {
+  font-weight: 600;
+}
+
+.pk-time.is-zero,
+.pk-pd.is-zero {
+  color: var(--muted);
+  opacity: 0.35;
+  font-weight: 400;
+}
+
+.pk-aisle-row .limit {
+  justify-content: center;
+}

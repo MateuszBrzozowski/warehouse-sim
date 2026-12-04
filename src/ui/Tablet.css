@@ -917,32 +917,77 @@
   margin-top: 0;
 }
 
-/* Pracownik w jednym wierszu: kto i wprawa · co robi · stanowisko i zmiana. */
-.people-app .person {
+/* Pracownik zawsze w jednej linii, stałe kolumny (4.12): imię · RT PT KP biuro · teraz · stanowisko · zmiana · Zwolnij.
+   Uprawnienia mają stałe miejsca, brakujące zostają puste – nic się nie przesuwa. */
+.people-app .people-list .person {
   display: grid;
-  grid-template-columns: minmax(260px, 1.1fr) minmax(200px, 1fr) auto;
+  grid-template-columns: 158px 236px minmax(0, 1fr) 92px 140px 66px;
   align-items: center;
-  gap: 4px 14px;
+  gap: 10px;
+  height: 30px;
+  padding: 0;
   font-size: 13px;
 }
 
-.people-app .person .row + .row {
-  margin-top: 0;
-}
-
-.people-app .person .actions label {
+.people-app .one-line {
+  overflow: hidden;
   white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
-.people-app .person .actions {
-  flex-wrap: nowrap;
-  justify-content: flex-end;
+.people-app .people-list .person .p-permits {
+  display: grid;
+  grid-template-columns: repeat(3, 62px) 38px;
+  gap: 4px;
+  align-items: center;
 }
 
-.people-app .person button.danger {
+.people-app .people-list .person .permit-tempo {
+  overflow: hidden;
+}
+
+.people-app .people-list .person .state .link {
+  padding: 0;
+}
+
+.people-app .people-list .person select {
+  width: 100%;
+  min-width: 0;
+}
+
+.people-app .people-list .person .p-shift .muted {
+  font-size: 12px;
+}
+
+.people-app .people-list .person .p-action {
+  text-align: right;
+}
+
+.people-app .people-list .person button.danger {
   margin-left: 0;
   border: 1px solid color-mix(in srgb, #d94a3d 50%, transparent);
   background: none;
+}
+
+/* Nagłówek kolumn nad listą – przyklejony przy przewijaniu. */
+.people-app .people-list .person.person-cols {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: 24px;
+  /* Tak jak wiersze w ramce zmiany (ramka 1 px + odstęp 8 px) – kolumny stoją nad kolumnami. */
+  padding: 0 9px;
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.people-app .people-list .person.person-cols > span {
+  white-space: nowrap;
 }
 
 .results-app table {

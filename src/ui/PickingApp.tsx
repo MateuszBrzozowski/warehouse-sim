@@ -12,6 +12,7 @@ import { tempoOn } from '../sim/worldgen/staff';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { type AisleSort, type KpSort, useTabletStore } from '../store/tabletStore';
+import { Count } from './Count';
 import { handoverIdsByAisle } from './handovers';
 import './PickingApp.css';
 
@@ -37,7 +38,10 @@ const minutes = (s: number) => {
 };
 
 interface AisleStat {
-  pallets: number;
+  /** Części palet, które KP może wziąć w tej alei teraz. */
+  now: number;
+  /** Części palet z łańcucha, które dopiero przyjdą z wcześniejszych alej. */
+  coming: number;
   stops: number;
   /** Praca z mierzonym tempem grupy (s). */
   work: number;
@@ -85,11 +89,12 @@ export function PickingApp() {
 
   // Praca w alejach: części palet (także dalsze części w łańcuchu), z tempem grupy.
   const stats = new Map<string, AisleStat>();
-  const add = (aisle: string, picks: NonNullable<Task['picks']>, started: boolean) => {
+  const add = (aisle: string, picks: NonNullable<Task['picks']>, started: boolean, coming: boolean) => {
     const g = groupOfAisle(aisle);
     if (!g) return;
-    const s = stats.get(aisle) ?? { pallets: 0, stops: 0, work: 0 };
-    s.pallets++;
+    const s = stats.get(aisle) ?? { now: 0, coming: 0, stops: 0, work: 0 };
+    if (coming) s.coming++;
+    else s.now++;
     s.stops += picks.filter((p) => !p.done).length;
     s.work += legWorkSeconds(picks, started) * (forecast.subzones[g]?.pace ?? 1);
     stats.set(aisle, s);
@@ -97,11 +102,19 @@ export function PickingApp() {
   const routeById = new Map(routes.map((r) => [r.id, r]));
   const routeIdOfOrder = new Map(orders.map((o) => [o.id, o.routeId]));
   const taskById = new Map<string, Task>();
+  // Aleje z paletą do wzięcia od razu i te, w których palety stoją, bo trasa wstrzymana (jak w WMS).
+  const takeNow = new Set<string>();
+  const heldNow = new Set<string>();
   for (const t of tasks) {
     if (t.type !== 'pick' || t.status === 'done' || t.status === 'cancelled') continue;
     taskById.set(t.id, t);
-    if (t.aisle) add(t.aisle, t.picks ?? [], t.status === 'inProgress');
-    for (const leg of t.legs ?? []) add(leg.aisle, leg.picks, false);
+    if (t.status === 'open' && t.aisle) {
+      const rid = t.orderId ? routeIdOfOrder.get(t.orderId) : undefined;
+      if (!t.palletId && rid && routeById.get(rid)?.paused) heldNow.add(t.aisle);
+      else takeNow.add(t.aisle);
+    }
+    if (t.aisle) add(t.aisle, t.picks ?? [], t.status === 'inProgress', false);
+    for (const leg of t.legs ?? []) add(leg.aisle, leg.picks, false, true);
   }
   // Dobrania (kompletator zastał pustą półkę, towar już jest): idą w alei przed resztą.
   const topUps = tasks.filter((t) => t.type === 'pick' && t.topUp && t.status === 'open').sort((a, b) => b.priority - a.priority);
@@ -148,9 +161,21 @@ export function PickingApp() {
     const aisles = aislesOf(e);
     if (t) return { text: `${t.topUp ? 'dobranie' : 'kompletuje'}${t.aisle ? ` w ${t.aisle}` : ''}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}`, alarm: false };
     if (!e.operatorId) return { text: 'bez człowieka', alarm: false };
-    if (aisles.length === 0) return { text: 'wolny – czeka na aleje', alarm: true };
-    if (!aisles.some((a) => (stats.get(a)?.work ?? 0) > 0)) return { text: 'brak pracy w jego alejach – przerzuć go', alarm: true };
-    return { text: 'jedzie po następną paletę', alarm: false };
+    // Bez zadania – zawsze mówimy, czemu stoi (4.12, gracz: „jedzie po następną paletę”, a stał na postoju).
+    const op = workers.get(e.operatorId);
+    if (op?.state === 'break') return { text: op.breakUntil ? `przerwa do ${hhmm(op.breakUntil)}` : 'idzie na przerwę', alarm: false };
+    if (op?.leaving) return { text: 'kończy zmianę', alarm: false };
+    if (op && op.pendingStation !== undefined) return { text: 'przesiada się na inne stanowisko', alarm: false };
+    if (aisles.length === 0) return { text: 'stoi – nie ma alej, daj mu aleje', alarm: true };
+    // Przyczyna od dyspozytora WMS (np. pełne P&D następnej alei albo komplet KP w alei).
+    if (e.idleReason && e.idleReason !== 'brak pracy') return { text: `stoi – ${e.idleReason}`, alarm: true };
+    const ready = aisles.filter((a) => takeNow.has(a));
+    if (ready.length) return { text: `jedzie po paletę do ${describeAisles(ready)}`, alarm: false };
+    const coming = aisles.reduce((s, a) => s + (stats.get(a)?.coming ?? 0), 0);
+    const held = aisles.filter((a) => heldNow.has(a));
+    if (held.length) return { text: `stoi – palety w ${describeAisles(held)} wstrzymane (trasa wstrzymana)`, alarm: true };
+    if (coming) return { text: `stoi – w jego alejach nic teraz, dopłynie ${coming} pal. z wcześniejszych alej`, alarm: true };
+    return { text: 'stoi – brak pracy w jego alejach, przerzuć go', alarm: true };
   };
 
   // „+ zaznaczone”: dokłada aleje, których nie ma, pomijając pełne (limit KP alei).
@@ -185,7 +210,7 @@ export function PickingApp() {
   // Sortowanie alej w grupach, grupy według sumy – też zamrożone przy kliknięciu.
   const metric = (by: AisleSort, a: string) => {
     const s = stats.get(a);
-    return !s ? 0 : by === 'work' ? s.work : by === 'pallets' ? s.pallets : by === 'stops' ? s.stops : 0;
+    return !s ? 0 : by === 'work' ? s.work : by === 'pallets' ? s.now + s.coming : by === 'stops' ? s.stops : 0;
   };
   const sortedAisleIds = (by: AisleSort, flipped: boolean): string[] => {
     const groups = PICK_SUBZONES.map((g) => ({ g, aisles: [...groupAisles(g.id)] }));
@@ -266,15 +291,30 @@ export function PickingApp() {
             <span className="muted one-line">domyślnie KP {AISLE_PICKER_LIMIT}; limit RT – w „Wózkach RT”</span>
           </div>
           <div className="picking-scroll">
+            {/* Nagłówek kolumn raz u góry – w wierszach same liczby, jak w „Wózkach RT” (4.12, gracz: ciąg tekstu się zlewał). */}
+            <div className="aisle-row pk-aisle-row pk-cols">
+              <span />
+              <span>aleja</span>
+              <span title="Części palet, które KP może wziąć w tej alei teraz">teraz</span>
+              <span title="Części palet z łańcucha, które dopiero przyjdą z wcześniejszych alej">dopłynie</span>
+              <span title="Przystanki przy półkach (teraz i to, co dopłynie)">przyst.</span>
+              <span title="Praca jednego KP z mierzonym tempem grupy (teraz i to, co dopłynie)">praca</span>
+              <span title="Palety na P&D przy wjeździe do alei / miejsc na P&D">P&D</span>
+              <span>kompletatorzy</span>
+              <span title="Przypisanych KP / limit KP alei">KP / limit</span>
+              <span title="Reach trucki przy alei">RT</span>
+            </div>
             {groupView.map(({ g, aisles }) => {
               const all = aisles.every((a) => selectedSet.has(a));
               const some = !all && aisles.some((a) => selectedSet.has(a));
-              const gWork = aisles.reduce((s, a) => s + (stats.get(a)?.work ?? 0), 0);
+              const sum = (k: keyof AisleStat) => aisles.reduce((s, a) => s + (stats.get(a)?.[k] ?? 0), 0);
+              const gWork = sum('work');
               const gWho = new Set(aisles.flatMap((a) => who.get(a) ?? []));
               const f = forecast.subzones[g.id];
+              const short = gWork > 0 && gWho.size < (f?.suggested ?? 0);
               return (
                 <div key={g.id} className="aisle-group">
-                  <label className="aisle-group-head">
+                  <label className="aisle-group-head pk-group-head">
                     <input
                       type="checkbox"
                       checked={all}
@@ -284,12 +324,16 @@ export function PickingApp() {
                       onChange={() => markAisles(aisles, !all)}
                     />
                     <strong>{g.id}</strong>
-                    <span className="muted">{describeAisles(aisles)}</span>
-                    <span className="gap" />
-                    <span>{gWork > 0 ? `ok. ${minutes(gWork)} pracy` : <span className="muted">bez pracy</span>}</span>
-                    <span className={gWork > 0 && gWho.size < (f?.suggested ?? 0) ? 'warning-text' : undefined} title="KP z aleją w grupie / ilu przydałoby się przy najlepszym rozstawieniu">
-                      KP {gWho.size}/{f?.suggested ?? 0}
+                    <Count n={sum('now')} />
+                    <Count n={sum('coming')} quiet />
+                    <Count n={sum('stops')} quiet />
+                    <span className={`pk-time${gWork > 0 ? '' : ' is-zero'}`}>{gWork > 0 ? minutes(gWork) : '–'}</span>
+                    <span />
+                    <span className="muted one-line">{describeAisles(aisles)}</span>
+                    <span className={`pk-kp${short ? ' warning-text' : ''}`} title="KP z aleją w grupie / ilu przydałoby się przy najlepszym rozstawieniu">
+                      {gWho.size}/{f?.suggested ?? 0}
                     </span>
+                    <span />
                   </label>
                   {aisles.map((a) => {
                     const s = stats.get(a);
@@ -301,21 +345,27 @@ export function PickingApp() {
                       <div
                         key={a}
                         id={`aisle-row-${a}`}
-                        className={`aisle-row${selectedSet.has(a) ? ' is-selected' : ''}${alarm ? ' is-alarm' : ''}${!s ? ' is-empty' : ''}`}
+                        className={`aisle-row pk-aisle-row${selectedSet.has(a) ? ' is-selected' : ''}${alarm ? ' is-alarm' : ''}${!s ? ' is-empty' : ''}`}
                         onClick={(ev) => clickAisle(a, ev.shiftKey, visibleAisles)}
                         onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
                       >
                         <input type="checkbox" checked={selectedSet.has(a)} readOnly tabIndex={-1} />
                         <strong className="aisle-id">{a}</strong>
-                        <span className="num">{s ? `${s.pallets} pal.` : '–'}</span>
-                        <span className="num">{s ? `${s.stops} przyst.` : ''}</span>
-                        <span className="num">{s ? `ok. ${minutes(s.work)}` : ''}</span>
-                        <span className={`num${pd.length && pdUsed === pd.length ? ' warning-text' : ' muted'}`} title="Palety na P&D przy wjeździe do alei">
-                          {pd.length ? `P&D ${pdUsed}/${pd.length}` : ''}
+                        <Count n={s?.now ?? 0} />
+                        <Count n={s?.coming ?? 0} quiet />
+                        <Count n={s?.stops ?? 0} quiet />
+                        <span className={`pk-time${s?.work ? '' : ' is-zero'}`}>{s?.work ? minutes(s.work) : '–'}</span>
+                        <span
+                          className={`pk-pd${!pd.length || !pdUsed ? ' is-zero' : pdUsed === pd.length ? ' warning-text' : ''}`}
+                          title="Palety na P&D przy wjeździe do alei / miejsc na P&D"
+                        >
+                          {pd.length ? `${pdUsed}/${pd.length}` : '–'}
                         </span>
-                        <span className={`who one-line${alarm ? ' warning-text' : ''}`}>{here.length ? here.map((e) => e.id).join(', ') : alarm ? 'nikt nie przypisany' : 'nikt'}</span>
+                        <span className={`who one-line${alarm ? ' warning-text' : here.length ? '' : ' muted'}`}>
+                          {here.length ? here.map((e) => e.id).join(', ') : alarm ? 'nikt – praca stoi' : 'nikt'}
+                        </span>
                         <span className="limit" onClick={(ev) => ev.stopPropagation()} title="Przypisanych KP / limit KP alei – ilu kompletatorów może mieć tę aleję">
-                          <span className={here.length >= kpLim(a) ? 'warning-text' : 'muted'}>KP {here.length}/</span>
+                          <span className={here.length >= kpLim(a) ? 'warning-text' : 'muted'}>{here.length}/</span>
                           <select value={kpLim(a)} onChange={(ev) => setAisleLimits([a], { kp: Number(ev.target.value) })}>
                             {LIMIT_KP.map((n) => (
                               <option key={n} value={n} disabled={n < here.length}>
@@ -324,8 +374,8 @@ export function PickingApp() {
                             ))}
                           </select>
                         </span>
-                        <span className={`num rt-mark${rtAlarm.has(a) ? ' warning-text' : ' muted'}`} title={rtTitle(a)}>
-                          {rtAlarm.has(a) ? '⚠ RT' : rtWho.get(a)?.length ? `RT ${rtWho.get(a)!.length}` : rtWhole.length ? 'RT ✓' : 'RT –'}
+                        <span className={`pk-rt${rtAlarm.has(a) ? ' warning-text' : ' muted'}`} title={rtTitle(a)}>
+                          {rtAlarm.has(a) ? '⚠' : rtWho.get(a)?.length ? rtWho.get(a)!.length : rtWhole.length ? '✓' : '–'}
                         </span>
                       </div>
                     );
