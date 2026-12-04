@@ -39,6 +39,11 @@ export interface GraphEdge {
   aisleKey?: string;
   /** Krawędź jednego toru jeżdżonego w obie strony (DriveLane.singleTrack). */
   single?: boolean;
+  /**
+   * Jazda pod prąd alei jednokierunkowej (4.12, zasada użytkownika): tylko KP wracający we własnej
+   * alei do pierwszego zbioru, gdy aleja jest pusta (`PathOptions.againstAisle`). Inne trasy jej nie widzą.
+   */
+  against?: boolean;
 }
 
 /** Tor: jednokierunkowy pas – kolejne węzły w kierunku jazdy. */
@@ -57,6 +62,10 @@ export interface Track {
   bay?: boolean;
   /** Końcówka alei przy P&D (jeden tor w obie strony): zwykły przejazd alei, nie pas „dojazd, nie przejazd”. */
   aisleEnd?: boolean;
+  /** Tor pod prąd alei: id toru alei w kierunku ruchu (te same węzły i odcinki, odwrotnie). */
+  againstOf?: number;
+  /** Tor alei w kierunku ruchu: id jego toru pod prąd. */
+  againstTrack?: number;
 }
 
 export interface Graph {
@@ -162,11 +171,15 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
     sign: 1 | -1;
     off: number;
     points: { s: number; x: number; y: number }[];
+    /** Tor pod prąd alei jednokierunkowej (zaraz po torze w kierunku ruchu). */
+    against?: boolean;
   }
   const defs: TrackDef[] = [];
   for (const line of lines) {
-    if (line.oneWay) defs.push({ line, sign: line.oneWay, off: 0, points: [] });
-    else if (line.single) {
+    if (line.oneWay) {
+      defs.push({ line, sign: line.oneWay, off: 0, points: [] });
+      if (line.lanes.some((l) => l.aisleKey)) defs.push({ line, sign: line.oneWay === 1 ? -1 : 1, off: 0, points: [], against: true });
+    } else if (line.single) {
       // Jeden tor na osi: dwa kierunki po tych samych węzłach.
       defs.push({ line, sign: 1, off: 0, points: [] });
       defs.push({ line, sign: -1, off: 0, points: [] });
@@ -211,7 +224,7 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
       continue;
     }
     const own = defs.filter((d) => d.line === line);
-    if (line.single) {
+    if (line.single || own.some((d) => d.against)) {
       for (const d of own) addPoint(d, along);
       stops.set(pointKey(p.x, p.y), nodeAt(p.x, p.y));
       continue;
@@ -230,13 +243,16 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
   // Krawędzie wzdłuż torów; prędkość i aleja z pasa pod środkiem odcinka. Odcinek w obrębie
   // innej drogi (styk) to już jezdnia tamtej drogi – prędkość alei głównej, bez alei roboczej.
   const adjacency: GraphEdge[][] = [];
-  const edge = (a: number, b: number, speedMps: number, aisleKey?: string, single?: boolean) => {
+  const edge = (a: number, b: number, speedMps: number, aisleKey?: string, single?: boolean, against?: boolean) => {
     while (adjacency.length < nodes.length) adjacency.push([]);
     const na = nodes[a];
     const nb = nodes[b];
     const length = Math.hypot(nb.x - na.x, nb.y - na.y);
     if (length < EPS || adjacency[a].some((e) => e.to === b)) return;
-    adjacency[a].push(single ? { to: b, length, speedMps, aisleKey, single } : { to: b, length, speedMps, aisleKey });
+    const e: GraphEdge = { to: b, length, speedMps, aisleKey };
+    if (single) e.single = true;
+    if (against) e.against = true;
+    adjacency[a].push(e);
   };
   const inOtherRoad = (line: Line, along: number) =>
     lines.some((o) => o !== line && o.horiz !== line.horiz && Math.abs(o.c - along) < W + EPS && line.c > o.ea - EPS && line.c < o.eb + EPS);
@@ -258,7 +274,7 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
       });
       const crossing = inOtherRoad(d.line, mid);
       const kind = crossing || !lane ? 'main' : lane.kind;
-      edge(ids[i - 1], ids[i], lane?.speedMps ?? LANE_SPEED_MPS[kind], crossing ? undefined : lane?.aisleKey, d.line.single);
+      edge(ids[i - 1], ids[i], lane?.speedMps ?? LANE_SPEED_MPS[kind], crossing ? undefined : lane?.aisleKey, d.line.single, d.against);
     }
     const dist = [0];
     for (let i = 1; i < ids.length; i++) dist.push(dist[i - 1] + Math.hypot(nodes[ids[i]].x - nodes[ids[i - 1]].x, nodes[ids[i]].y - nodes[ids[i - 1]].y));
@@ -267,6 +283,10 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
     const track: Track = { id: tracks.length, nodes: ids, dist, length: dist[dist.length - 1] ?? 0, dx, dy };
     if (d.line.lanes.some((l) => l.id.startsWith('handover-'))) track.bay = true;
     if (d.line.single && d.line.lanes.some((l) => l.aisleKey)) track.aisleEnd = true;
+    if (d.against) {
+      track.againstOf = track.id - 1;
+      tracks[track.id - 1].againstTrack = track.id;
+    }
     tracks.push(track);
   }
   // Jeden tor w obie strony: tory „tam” i „z powrotem” to bliźniaki (kolejne definicje tej samej linii).
@@ -386,7 +406,7 @@ export function aisleExitPath(graph: Graph, from: number, notVia?: Set<number>):
       break;
     }
     for (const e of graph.adjacency[n]) {
-      if (e.aisleKey !== key || notVia?.has(e.to)) continue;
+      if (e.aisleKey !== key || e.against || notVia?.has(e.to)) continue;
       const t = time.get(n)! + e.length / e.speedMps;
       if (t < (time.get(e.to) ?? Infinity)) {
         time.set(e.to, t);

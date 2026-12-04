@@ -54,7 +54,8 @@ describe('sieć odcinków na torach', () => {
     // Krzyż (15,0): 4; wlot alei X-01 przecina dwa tory drogi pionowej: 2.
     expect(junctions).toHaveLength(6);
     for (const j of junctions) {
-      const tracks = net.segs.filter((segs) => segs.some((s) => s.cell === j.id));
+      // Tor pod prąd alei (KP wracający w swojej alei) ma te same odcinki co tor alei – nie liczymy go.
+      const tracks = net.segs.filter((segs, t) => net.graph.tracks[t].againstOf === undefined && segs.some((s) => s.cell === j.id));
       expect(tracks, j.id).toHaveLength(2);
     }
     // Kratka ma bok 2 × JUNCTION_HALF_M wzdłuż toru – sąsiednie kratki (2W od siebie) się stykają.

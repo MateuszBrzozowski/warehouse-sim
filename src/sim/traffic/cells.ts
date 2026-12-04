@@ -84,7 +84,7 @@ export function buildCells(graph: Graph): CellNet {
   const horizOn = new Set<number>();
   const vertOn = new Set<number>();
   for (const t of graph.tracks) {
-    if (t.twin !== undefined && t.twin < t.id) continue;
+    if ((t.twin !== undefined && t.twin < t.id) || t.againstOf !== undefined) continue;
     for (const n of t.nodes) (t.dx !== 0 ? horizOn : vertOn).add(n);
   }
   for (const n of horizOn) if (vertOn.has(n)) onTracks.set(n, 2);
@@ -137,8 +137,10 @@ export function buildCells(graph: Graph): CellNet {
   const segs: Seg[][] = [];
   for (const t of graph.tracks) {
     // Bliźniak: te same odcinki w odwrotnej kolejności, zakresy liczone od jego początku.
-    if (t.twin !== undefined && t.twin < t.id) {
-      segs.push(segs[t.twin].map((q) => ({ from: t.length - q.to, to: t.length - q.from, cell: q.cell })).reverse());
+    // Tor pod prąd alei (KP wracający we własnej alei) – tak samo: odcinki toru alei.
+    const mirror = t.twin !== undefined && t.twin < t.id ? t.twin : t.againstOf;
+    if (mirror !== undefined) {
+      segs.push(segs[mirror].map((q) => ({ from: t.length - q.to, to: t.length - q.from, cell: q.cell })).reverse());
       continue;
     }
     const out: Seg[] = [];
@@ -214,7 +216,9 @@ export function locate(net: CellNet, x: number, y: number, dx = 0, dy = 0): Hit 
     const s = (x - p0.x) * t.dx + (y - p0.y) * t.dy;
     const perp = Math.abs((x - p0.x) * t.dy - (y - p0.y) * t.dx);
     if (perp > ON_TRACK_TOLERANCE_M || s < -ON_TRACK_TOLERANCE_M || s > t.length + ON_TRACK_TOLERANCE_M) continue;
-    const align = Math.abs(t.dx * dx + t.dy * dy);
+    // Aleja z torem pod prąd: oba tory mają te same odcinki, wybieramy ten w kierunku jazdy.
+    const dot = t.dx * dx + t.dy * dy;
+    const align = Math.abs(dot) - ((t.againstOf !== undefined || t.againstTrack !== undefined) && dot < 0 ? 0.5 : 0);
     if (align > bestAlign + 1e-9) {
       best = { track: t, s: Math.max(0, Math.min(t.length, s)) };
       bestAlign = align;
@@ -288,6 +292,8 @@ export interface CellVisit {
   turn?: boolean;
   /** Wózek tu pracuje (faza w miejscu inna niż czekanie) – koniec przejazdu po jednym torze. */
   stop?: boolean;
+  /** Jazda pod prąd alei: zajmowana w całości aż do miejsca pracy (jak jeden tor w obie strony). */
+  against?: boolean;
 }
 
 const unit = (a: { x: number; y: number }, b: { x: number; y: number }): [number, number] => {

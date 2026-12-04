@@ -106,6 +106,8 @@ export function heldBy(state: TrafficState, vehicleId: Id): CellId[] {
  * (a nie w nim) i nikt nie zatrzyma wyjeżdżającego. Od strony pól wysyłek kratka zatoczki jest
  * sklejona z wylotem pola i bez tego KP z pola stawał w skrzyżowaniu, czekając na zatoczkę,
  * a ten w zatoczce – na skrzyżowanie.
+ * Jazda pod prąd alei (4.12, KP wraca w swojej alei do pierwszego zbioru) jak szlak jednotorowy:
+ * cała droga aż do miejsca pracy to jedna grupa.
  */
 export function claimGroups(net: CellNet, visits: CellVisit[]): CellVisit[][] {
   const groups: CellVisit[][] = [];
@@ -120,7 +122,7 @@ export function claimGroups(net: CellNet, visits: CellVisit[]): CellVisit[][] {
     }
     if (inBay && cell?.kind !== 'lane') continue;
     inBay = false;
-    if (cell?.kind !== 'junction' && !v.turn && !(cell?.single && !v.stop)) {
+    if (cell?.kind !== 'junction' && !v.turn && !((cell?.single || v.against) && !v.stop)) {
       groups.push(pending);
       pending = [];
     }

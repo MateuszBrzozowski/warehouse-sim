@@ -486,6 +486,8 @@ export interface MotionPhase {
   stopIndex?: number; // kompletacja: który przystanek z Task.picks
   /** Omijanie stojącego (lewym pasem): odcinki własnego pasa trzymane do końca manewru (miejsce powrotu). */
   overtakeCells?: string[];
+  /** Jazda pod prąd własnej alei do pierwszego zbioru (systems/againstAisle.ts): cała droga to jedna grupa odcinków. */
+  against?: boolean;
   event?: PhaseEvent;
 }
 

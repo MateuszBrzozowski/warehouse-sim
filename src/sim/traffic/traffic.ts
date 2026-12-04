@@ -72,7 +72,7 @@ function phaseVisits(net: CellNet, p: MotionPhase): CellVisit[] {
     if (cache.size > CACHE_LIMIT) cache.clear();
     cache.set(key, rel);
   }
-  const abs = rel.map((v) => ({ ...v, enter: v.enter + p.start, exit: v.exit + p.start }));
+  const abs = rel.map((v) => (p.against ? { ...v, enter: v.enter + p.start, exit: v.exit + p.start, against: true } : { ...v, enter: v.enter + p.start, exit: v.exit + p.start }));
   if (!p.overtakeCells) return abs;
   // Omijanie: cały manewr (lewy pas i miejsce powrotu na własnym pasie) to jedna grupa –
   // zajmowana w całości albo wcale, a miejsce powrotu trzymane do końca manewru.

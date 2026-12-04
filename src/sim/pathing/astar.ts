@@ -91,6 +91,8 @@ export interface PathOptions {
    * o kilka sekund szybciej – kierowca jedzie w stronę celu.
    */
   throughAisles?: boolean;
+  /** Aleja, którą wolno jechać pod prąd (KP wracający w niej do pierwszego zbioru – systems/againstAisle.ts). */
+  againstAisle?: string;
 }
 
 export function findPath(graph: Graph, from: number, to: number, avoid?: (a: number, b: number) => boolean, opts?: PathOptions): number[] | null {
@@ -133,6 +135,7 @@ export function findPath(graph: Graph, from: number, to: number, avoid?: (a: num
     for (const edge of graph.adjacency[current]) {
       if (closed.has(edge.to)) continue;
       if (avoid?.(current, edge.to)) continue;
+      if (edge.against && (!opts?.againstAisle || edge.aisleKey !== opts.againstAisle)) continue;
       if (edge.single && lanes.edgeLane.has(`${current}:${edge.to}`) && !ownLanes.has(lanes.edgeLane.get(`${current}:${edge.to}`)!)) continue;
       // Kompletujący liczy metry (kierowca jedzie w stronę celu, nie liczy prędkości pasów).
       const next = base + (opts?.throughAisles ? edge.length / graph.maxSpeedMps : (edge.length / edge.speedMps) * penalty(edge.aisleKey));

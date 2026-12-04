@@ -32,6 +32,7 @@ import { cellsAt, cellsOnPhase, edgesOfCell, type CellId, type CellNet } from '.
 import { REACH_TRUCK } from '../movement/reachTruck';
 import { inOvertake, tryOvertakes } from './overtake';
 import { tryAisleShortcuts } from './shortcut';
+import { againstAisleDrive } from './againstAisle';
 import { findPath, type PathOptions } from '../pathing/astar';
 import { aisleExitPath, nearestNode, nodeAtPoint, type Graph } from '../pathing/graph';
 import { formatBayId } from '../worldgen/address';
@@ -784,13 +785,29 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   const now = world.time + COMMIT_S;
   // Dalsza część palety: najpierw po paletę na P&D.
   const source = !carried && task.fromLocationId ? world.locations[task.fromLocationId] : undefined;
-  const atSource = source ? standNear(world, graph, eq, source, nodeOfVehicle(graph, eq, now), stops[0].node) : null;
-  const sourceStop = atSource ? nodeAtPoint(graph, atSource.x, atSource.y) : undefined;
+  let atSource = source ? standNear(world, graph, eq, source, nodeOfVehicle(graph, eq, now), stops[0].node) : null;
+  let sourceStop = atSource ? nodeAtPoint(graph, atSource.x, atSource.y) : undefined;
   if (source && (!waiting || waiting.locationId !== source.id || !atSource || sourceStop === undefined)) {
     cancelTask(world, task, changes);
     return;
   }
-  const from = routeOut(world, graph, net, eq, now, source ? sourceStop! : stops[0].node!);
+  const spec = specFor(eq.type);
+  const travel = spec.travelForkCm;
+  // Skończył na końcu alei, a zadanie zaczyna się w tej samej alei: pod prąd, gdy aleja pusta (againstAisle.ts).
+  let back: MotionPhase | null = null;
+  if (source) {
+    for (const at of [standOf(graph, accessOf(world, source)), source.accessAlt ? standOf(graph, source.accessAlt) : null]) {
+      const node = at ? nodeAtPoint(graph, at.x, at.y) : undefined;
+      if (!at || node === undefined) continue;
+      back = againstAisleDrive(world, graph, net, eq, now, node, false, travel, spec);
+      if (back) {
+        atSource = at;
+        sourceStop = node;
+        break;
+      }
+    }
+  } else back = againstAisleDrive(world, graph, net, eq, now, stops[0].node!, true, travel, spec);
+  const from = back ? null : routeOut(world, graph, net, eq, now, source ? sourceStop! : stops[0].node!);
   const toFirst = source ? findPath(graph, sourceStop!, stops[0].node!, undefined, pathOpts(eq)) : null;
   if (source && !toFirst) {
     cancelTask(world, task, changes);
@@ -803,7 +820,7 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
     legs.push(leg);
   }
   const toTarget = findPath(graph, stops[stops.length - 1].node!, targetStop, undefined, pathOpts(eq));
-  if (!from || legs.length !== stops.length - 1 || !toTarget) {
+  if ((!from && !back) || legs.length !== stops.length - 1 || !toTarget) {
     cancelTask(world, task, changes);
     return;
   }
@@ -828,8 +845,6 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   const order = task.orderId ? world.orders[task.orderId] : undefined;
   if (order && (order.status === 'new' || order.status === 'released')) order.status = 'picking';
 
-  const spec = specFor(eq.type);
-  const travel = spec.travelForkCm;
   const phases: MotionPhase[] = [];
   let t = now;
   const push = (p: MotionPhase | null) => {
@@ -839,12 +854,12 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   };
 
   if (source) {
-    push(buildDrive(graph, from.path, t, false, travel, from.start, spec, from.heading));
+    push(back ?? buildDrive(graph, from!.path, t, false, travel, from!.start, spec, from!.heading));
     push(stationaryPhase('scan', t, manualSeconds(world, eq, spec.scanSeconds), atSource!, travel, travel, false, { locationId: source.id }));
     push(stationaryPhase('forks', t, spec.forksSeconds, atSource!, travel, travel, false, { locationId: source.id, event: 'take' }));
     push(buildDrive(graph, toFirst!, t, true, travel, undefined, spec, atSource!.heading));
   } else {
-    push(buildDrive(graph, from.path, t, true, travel, from.start, spec, from.heading));
+    push(back ?? buildDrive(graph, from!.path, t, true, travel, from!.start, spec, from!.heading));
   }
   stops.forEach((s, i) => {
     if (i > 0 && legs[i - 1].length > 1) push(buildDrive(graph, legs[i - 1], t, true, travel, undefined, spec, stops[i - 1].at!.heading));
