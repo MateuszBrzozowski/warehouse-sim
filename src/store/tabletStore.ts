@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { PICK_AISLES } from '../sim/wms/pickZones';
 
-export type TabletApp = 'picking' | 'reach' | 'docks' | 'yard' | 'office' | 'inbound';
+export type TabletApp = 'picking' | 'reach' | 'docks' | 'yard' | 'office' | 'inbound' | 'outbound';
 /** Sortowanie kompletatorów w tablecie: numer, wprawa (najlepsi na górze), praca (najmniej na górze). */
 export type KpSort = 'id' | 'skill' | 'work';
 /** Sortowanie alej: kolejność hali albo najwięcej czasu / palet / przystanków na górze. */
@@ -51,6 +51,10 @@ interface TabletStore {
   focusInbound: { id: string; seq: number } | null;
   /** Odnośnik „→ Przyjęcia” z karty TIR-a: otwiera „Przyjęcia” na tej dostawie. */
   showInbound: (appointmentId: string) => void;
+  /** Prośba o przewinięcie „Wysyłek” do trasy i jedno mrugnięcie (seq jak wyżej). */
+  focusOutbound: { id: string; seq: number } | null;
+  /** Odnośnik „→ Wysyłki” z karty TIR-a: otwiera „Wysyłki” na tej trasie. */
+  showOutbound: (routeId: string) => void;
   /** Klik w aleję albo grupę na mapie: otwiera „Kompletację” (albo „Wózki RT”, gdy były otwarte) z nimi zaznaczonymi. */
   showAisles: (aisles: string[]) => void;
 }
@@ -91,6 +95,8 @@ export const useTabletStore = create<TabletStore>((set) => ({
   focusDock: null,
   focusTruck: null,
   focusInbound: null,
+  focusOutbound: null,
+  showOutbound: (id) => set((s) => ({ open: true, app: 'outbound', focusOutbound: { id, seq: (s.focusOutbound?.seq ?? 0) + 1 } })),
   showInbound: (id) => set((s) => ({ open: true, app: 'inbound', focusInbound: { id, seq: (s.focusInbound?.seq ?? 0) + 1 } })),
   showTruck: (truckId) => set((s) => ({ open: true, app: 'yard', focusTruck: { truckId, seq: (s.focusTruck?.seq ?? 0) + 1 } })),
   showDock: (dockId) => set((s) => ({ open: true, app: 'docks', focusDock: { dockId, seq: (s.focusDock?.seq ?? 0) + 1 } })),

@@ -247,6 +247,7 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
   const startPutaway = useSimStore((s) => s.startPutaway);
   const stopPutaway = useSimStore((s) => s.stopPutaway);
   const startLoad = useSimStore((s) => s.startLoad);
+  const departNow = useSimStore((s) => s.departNow);
   const stopLoad = useSimStore((s) => s.stopLoad);
   const stopUnload = useSimStore((s) => s.stopUnload);
   const workers = useSimStore((s) => s.snapshot?.workers ?? NO_WORKERS);
@@ -424,6 +425,19 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
         </button>
         {!arriving && r.status === 'released' && !r.paperwork && !r.loadDone && (
           <PalletTruckButtons dockOf={dockOf} label="Załaduj:" pts={pts} workers={workers} active={(e) => e.assignedRouteId === r.id} onPick={(id) => startLoad(r.id, id)} onStop={(id) => stopLoad(r.id, id)} />
+        )}
+        {/* „Odjazd teraz” (4.12 z zakładki Wysyłki): TIR jedzie z tym, co ma – decyzja przy rampie. */}
+        {r.status === 'released' && r.truck?.stage === 'docked' && !r.paperwork && (
+          <div className="assign">
+            <button
+              type="button"
+              disabled={r.departRequested}
+              onClick={() => departNow(r.id)}
+              title="Kończy załadunek: TIR pojedzie z tym, co ma (poczeka tylko na paletę wiezioną właśnie na pole), po dokumentach w biurze. Reszta to brak."
+            >
+              {r.departRequested ? 'Kończy załadunek…' : 'Odjazd teraz'}
+            </button>
+          </div>
         )}
         <TruckTimes t={{ kind: 'route', r }} now={now} />
         {r.loadDone && !r.paperwork && (

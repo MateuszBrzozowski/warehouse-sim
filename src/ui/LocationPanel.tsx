@@ -10,7 +10,6 @@ import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { searchSkus, useWorldIndex, type WorldIndex } from '../store/worldIndex';
-import { OutboundTab } from './OutboundTab';
 import { PeopleTab } from './PeopleTab';
 import { ResultsTab } from './ResultsTab';
 import './LocationPanel.css';
@@ -48,9 +47,6 @@ export function LocationPanel() {
         <button type="button" className={tab === 'sku' ? 'is-active' : undefined} onClick={() => setTab('sku')}>
           Towar
         </button>
-        <button type="button" className={tab === 'outbound' ? 'is-active' : undefined} onClick={() => setTab('outbound')}>
-          Wysyłki
-        </button>
         <button type="button" className={tab === 'people' ? 'is-active' : undefined} onClick={() => setTab('people')}>
           Ludzie
         </button>
@@ -58,7 +54,7 @@ export function LocationPanel() {
           Wyniki
         </button>
       </nav>
-      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
+      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
     </aside>
   );
 }

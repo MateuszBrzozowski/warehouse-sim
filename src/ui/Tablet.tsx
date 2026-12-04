@@ -9,6 +9,7 @@ import { type TabletApp, useTabletStore } from '../store/tabletStore';
 import { DocksPanel } from './DocksPanel';
 import { InboundApp } from './InboundApp';
 import { OfficePanel } from './OfficePanel';
+import { OutboundApp } from './OutboundApp';
 import { PickingApp } from './PickingApp';
 import { ReachApp } from './ReachApp';
 import { YardApp } from './YardApp';
@@ -20,6 +21,7 @@ const APPS: { id: TabletApp; icon: string; label: string }[] = [
   { id: 'docks', icon: '🚚', label: 'Doki' },
   { id: 'yard', icon: '🅿️', label: 'Plac' },
   { id: 'inbound', icon: '📥', label: 'Przyjęcia' },
+  { id: 'outbound', icon: '📤', label: 'Wysyłki' },
   { id: 'office', icon: '📄', label: 'Biuro' },
 ];
 
@@ -85,6 +87,7 @@ export function Tablet() {
               {(open || shown) && app === 'reach' && <ReachApp />}
               {(open || shown) && app === 'yard' && <YardApp />}
               {(open || shown) && app === 'inbound' && <InboundApp />}
+              {(open || shown) && app === 'outbound' && <OutboundApp />}
               {(open || shown) && app === 'office' && <OfficePanel board />}
               {(open || shown) && app === 'docks' && (
                 // Klasy zakładki „Plac” – karty doków wyglądają tak samo jak w pasku.

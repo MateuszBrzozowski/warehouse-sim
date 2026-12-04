@@ -743,3 +743,121 @@
   height: 8px;
   border-radius: 4px;
 }
+
+.inbound-app .doc-badge {
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.inbound-app .doc-pz {
+  background: #3f7fd0;
+}
+
+.inbound-app .doc-wz {
+  background: #e0892b;
+}
+
+/* --- Zakładka „Wysyłki”: trasy dnia (układ jak „Przyjęcia”) i szczegóły wybranej --- */
+
+.outbound-app .inbound-top {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+.outbound-app .warning {
+  margin: 0;
+}
+
+.outbound-app .out-release {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 13px;
+}
+
+.outbound-app .out-release .ahead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.outbound-app .out-release .out-spill {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.outbound-app .out-release .release {
+  padding: 3px 10px;
+}
+
+.outbound-app .in-row {
+  grid-template-columns: 56px 72px minmax(0, 0.9fr) minmax(0, 1.6fr) 150px minmax(0, 1fr);
+}
+
+.outbound-app .inbound-head span {
+  white-space: nowrap;
+}
+
+.outbound-app .in-progress b {
+  min-width: 84px;
+  font-weight: 500;
+}
+
+.outbound-app .in-row .is-bumped {
+  color: var(--accent);
+}
+
+/* Pasek z lewej mówi, na jakim etapie jest trasa. */
+.outbound-app .in-row.is-queue {
+  border-left-color: #8a8f98;
+}
+
+.outbound-app .in-row.is-pick {
+  border-left-color: #4a8fe0;
+}
+
+.outbound-app .in-row.is-dock {
+  border-left-color: #e0892b;
+}
+
+.outbound-app .in-row.is-gone {
+  border-left-color: #3fa66b;
+  color: var(--muted);
+}
+
+.outbound-app .in-track .is-short {
+  background: #e5484d;
+}
+
+.outbound-app .inbound-stage.late {
+  color: var(--warn);
+}
+
+.outbound-app .route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.outbound-app .route-actions:empty {
+  display: none;
+}
+
+.outbound-app .inbound-detail-body > .row.late {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 13px;
+}

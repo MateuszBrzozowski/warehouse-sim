@@ -8,7 +8,7 @@ import { useSimStore } from './simStore';
 import { useTabletStore } from './tabletStore';
 
 export type GoToResult = 'ok' | 'invalid' | 'notFound';
-export type PanelTab = 'location' | 'sku' | 'outbound' | 'people' | 'results';
+export type PanelTab = 'location' | 'sku' | 'people' | 'results';
 
 /** Prośba o wycentrowanie widoku; seq rośnie, żeby ponowne „Idź do” też działało. */
 export type FocusRequest = { seq: number } & ({ bayId: Id } | { x: number; y: number });
@@ -24,7 +24,7 @@ interface SelectionStore {
   selectedVehicleId: Id | null;
   /** TIR (awizacja) zaznaczony na placu albo w zakładce Przyjęcia. */
   selectedAppointmentId: Id | null;
-  /** Trasa rozwinięta w zakładce Wysyłki (klik w trasę albo w jej TIR-a na placu). */
+  /** Trasa wybrana w „Wysyłkach” w tablecie (klik w trasę albo odnośnik z karty jej TIR-a). */
   selectedRouteId: Id | null;
   /** Paleta, dla której gracz wybiera lokację docelową („Przenieś paletę”). */
   moveSourcePalletId: Id | null;
@@ -36,7 +36,7 @@ interface SelectionStore {
   selectedTruckId: Id | null;
   /** Prośba o przewinięcie panelu do elementu o tym id (seq jak wyżej). */
   scrollRequest: { elementId: string; seq: number } | null;
-  /** Link z karty TIR-a: dostawa – Przyjęcia, trasa – Wysyłki, przewinięcie do niej. */
+  /** Link z karty TIR-a: dostawa – Przyjęcia, trasa – Wysyłki (obie w tablecie), przewinięcie do niej. */
   openTruckInTab: (truckId: Id) => void;
   setPanelTab: (tab: PanelTab) => void;
   selectBay: (bayId: Id | null) => void;
@@ -75,9 +75,8 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
 
   openTruckInTab: (truckId) => {
     const isRoute = useSimStore.getState().routes.some((r) => r.id === truckId);
-    const seq = (get().scrollRequest?.seq ?? 0) + 1;
-    if (isRoute) set({ selectedRouteId: truckId, panelTab: 'outbound', scrollRequest: { elementId: `route-${truckId}`, seq } });
-    // Dostawy są w tablecie („Przyjęcia”, 4.12).
+    // Przyjęcia i Wysyłki są w tablecie (4.12).
+    if (isRoute) useTabletStore.getState().showOutbound(truckId);
     else useTabletStore.getState().showInbound(truckId);
   },
 
@@ -95,7 +94,7 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
   selectAppointment: (appointmentId) =>
     set({ selectedAppointmentId: appointmentId }),
 
-  selectRoute: (routeId) => set(routeId ? { selectedRouteId: routeId, panelTab: 'outbound' } : { selectedRouteId: null }),
+  selectRoute: (routeId) => set({ selectedRouteId: routeId }),
 
   focusPoint: (x, y) => set({ focusRequest: { x, y, seq: (get().focusRequest?.seq ?? 0) + 1 } }),
 
