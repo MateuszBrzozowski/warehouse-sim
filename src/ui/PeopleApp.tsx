@@ -1,5 +1,5 @@
-// Zakładka „Ludzie”: plan zmian (kto jest przydzielony), agencja na jedną zmianę, rynek pracy
-// i lista ludzi. Każda decyzja od razu mówi, kiedy zadziała.
+// „Ludzie” w tablecie (4.12, dawniej zakładka paska): po lewej plan zmian (kto jest przydzielony), agencja na jedną zmianę, rynek pracy
+// i lista ludzi po prawej. Każda decyzja od razu mówi, kiedy zadziała.
 
 import { useState } from 'react';
 import type { Candidate, Equipment, Permit, Shift, Worker } from '../sim/model/types';
@@ -8,6 +8,7 @@ import { dateAt, readClock, shiftAt } from '../sim/time';
 import { tempoOn } from '../sim/worldgen/staff';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
+import { useTabletStore } from '../store/tabletStore';
 import { ForecastTable } from './PlanPanels';
 
 const SHIFTS: Shift[] = ['morning', 'afternoon', 'night'];
@@ -50,7 +51,7 @@ function PermitBadge({ p }: { p: Permit }) {
   );
 }
 
-export function PeopleTab() {
+export function PeopleApp() {
   const workers = useSimStore((s) => s.snapshot?.workers ?? NO_WORKERS);
   const candidates = useSimStore((s) => s.snapshot?.candidates ?? NO_CANDIDATES);
   const now = useSimStore((s) => s.snapshot?.time ?? 0);
@@ -59,30 +60,33 @@ export function PeopleTab() {
 
   if (workers.length === 0)
     return (
-      <section className="inbound-tab people-tab">
+      <section className="inbound-tab people-tab people-app">
         <p className="hint">W tej grze wózki jeżdżą bez ludzi.</p>
       </section>
     );
 
   const current = shiftAt(now);
   return (
-    <section className="inbound-tab people-tab">
-      <h3>Ludzie</h3>
-      <p className="legend">
-        Uprawnienia: {PERMITS.map((p) => <PermitBadge key={p} p={p} />)}
-        <span className="muted"> · najedź, żeby zobaczyć, co to za praca</span>
-      </p>
-      {desks === 0 && queue > 0 && <p className="warning">Nikogo nie ma w biurze – trasy czekają na dokumenty.</p>}
+    <section className="inbound-tab people-tab people-app">
+      <div className="people-side">
+        <p className="legend">
+          Uprawnienia: {PERMITS.map((p) => <PermitBadge key={p} p={p} />)}
+          <span className="muted"> · najedź, żeby zobaczyć, co to za praca</span>
+        </p>
+        {desks === 0 && queue > 0 && <p className="warning">Nikogo nie ma w biurze – trasy czekają na dokumenty.</p>}
 
-      <ShiftPlan workers={workers} current={current} />
-      <ForecastTable />
-      <AgencyOrder now={now} />
-      <Market candidates={candidates} now={now} />
+        <ShiftPlan workers={workers} current={current} />
+        <ForecastTable />
+        <AgencyOrder now={now} />
+        <Market candidates={candidates} now={now} />
+      </div>
 
-      <h4>Pracownicy</h4>
-      {[current, ...SHIFTS.filter((s) => s !== current)].map((s) => (
-        <ShiftGroup key={s} shift={s} current={s === current} workers={workers.filter((w) => w.shift === s)} now={now} />
-      ))}
+      <div className="people-list">
+        <h4>Pracownicy ({workers.length})</h4>
+        {[current, ...SHIFTS.filter((s) => s !== current)].map((s) => (
+          <ShiftGroup key={s} shift={s} current={s === current} workers={workers.filter((w) => w.shift === s)} now={now} />
+        ))}
+      </div>
     </section>
   );
 }
@@ -269,7 +273,13 @@ function PersonRow({ w, now }: { w: Worker; now: number }) {
   const assignOperator = useSimStore((s) => s.assignOperator);
   const moveWorkerShift = useSimStore((s) => s.moveWorkerShift);
   const dismissWorker = useSimStore((s) => s.dismissWorker);
-  const followVehicle = useSelectionStore((s) => s.followVehicle);
+  const follow = useSelectionStore((s) => s.followVehicle);
+  const closeTablet = useTabletStore((s) => s.setOpen);
+  // Wózek jest na mapie pod tabletem – pokazanie go zamyka tablet.
+  const followVehicle = (id: string) => {
+    closeTablet(false);
+    follow(id);
+  };
   const present = w.state !== 'off';
   const agency = w.employment === 'agency';
   const station = w.pendingStation !== undefined ? (w.pendingStation ?? '') : w.atDesk ? 'office' : (w.equipmentId ?? '');

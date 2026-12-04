@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { PICK_AISLES } from '../sim/wms/pickZones';
 
-export type TabletApp = 'picking' | 'reach' | 'docks' | 'yard' | 'office' | 'inbound' | 'outbound';
+export type TabletApp = 'picking' | 'reach' | 'docks' | 'yard' | 'office' | 'inbound' | 'outbound' | 'people' | 'location' | 'sku' | 'results';
 /** Sortowanie kompletatorów w tablecie: numer, wprawa (najlepsi na górze), praca (najmniej na górze). */
 export type KpSort = 'id' | 'skill' | 'work';
 /** Sortowanie alej: kolejność hali albo najwięcej czasu / palet / przystanków na górze. */

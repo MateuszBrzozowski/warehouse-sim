@@ -1,4 +1,4 @@
-// Zakładka „Wyniki”: saldo, wskaźniki dnia i rachunek dnia (przychód z umowy, kary, koszty).
+// „Wyniki” w tablecie (4.12, dawniej zakładka paska): saldo, wskaźniki dnia i rachunek dnia (przychód z umowy, kary, koszty).
 // Dane liczy worker (economy/ledger.ts); tu tylko pokazujemy. Bieżący dzień – do tej chwili.
 
 import { useState } from 'react';
@@ -18,7 +18,7 @@ const hours = (s: number) => (s / 3600).toLocaleString('pl-PL', { maximumFractio
 const rate = (n: number) => `${n.toLocaleString('pl-PL')} zł`;
 const dayLabel = (day: number) => formatDateWithWeekday(dateAt((day - 1) * SECONDS_PER_DAY));
 
-export function ResultsTab() {
+export function ResultsApp() {
   const balance = useSimStore((s) => s.snapshot?.economy.balance ?? 0);
   const days = useSimStore((s) => s.snapshot?.economy.days ?? NO_DAYS);
   const [picked, setPicked] = useState<number | null>(null);
@@ -27,42 +27,45 @@ export function ResultsTab() {
   const shown = days.find((d) => d.book.day === picked) ?? days.at(-1);
 
   return (
-    <section className="inbound-tab results-tab">
-      <h3>Wyniki</h3>
-      <div className="balance">
-        <span className="muted">Saldo od przejęcia magazynu</span>
-        <strong className={balance < 0 ? 'late' : 'ok'}>{zl(balance)}</strong>
+    <section className="inbound-tab results-tab results-app">
+      <div className="results-side">
+        <div className="balance">
+          <span className="muted">Saldo od przejęcia magazynu</span>
+          <strong className={balance < 0 ? 'late' : 'ok'}>{zl(balance)}</strong>
+        </div>
+
+        {days.length > 0 && (
+          <table className="week">
+            <thead>
+              <tr>
+                <th>Dzień</th>
+                <th className="num">Wynik</th>
+                <th className="num" title="Trasy na czas i kompletne">OTIF</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((d) => (
+                <tr
+                  key={d.book.day}
+                  className={d.book.day === shown?.book.day ? 'is-selected' : undefined}
+                  onClick={() => setPicked(d.book.day === today ? null : d.book.day)}
+                >
+                  <td>
+                    {dayLabel(d.book.day)}
+                    {d.book.day === today && <span className="now-tag">dziś</span>}
+                  </td>
+                  <td className={`num ${d.money.result < 0 ? 'late' : ''}`}>{zl(d.money.result)}</td>
+                  <td className="num">{pct(d.kpi.otif)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
-      {days.length > 0 && (
-        <table className="week">
-          <thead>
-            <tr>
-              <th>Dzień</th>
-              <th className="num">Wynik</th>
-              <th className="num" title="Trasy na czas i kompletne">OTIF</th>
-            </tr>
-          </thead>
-          <tbody>
-            {days.map((d) => (
-              <tr
-                key={d.book.day}
-                className={d.book.day === shown?.book.day ? 'is-selected' : undefined}
-                onClick={() => setPicked(d.book.day === today ? null : d.book.day)}
-              >
-                <td>
-                  {dayLabel(d.book.day)}
-                  {d.book.day === today && <span className="now-tag">dziś</span>}
-                </td>
-                <td className={`num ${d.money.result < 0 ? 'late' : ''}`}>{zl(d.money.result)}</td>
-                <td className="num">{pct(d.kpi.otif)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-
-      {shown && <DayDetails report={shown} isToday={shown.book.day === today} />}
+      <div className="results-main">
+        {shown ? <DayDetails report={shown} isToday={shown.book.day === today} /> : <p className="hint muted">Pierwszy dzień jeszcze się nie zaczął.</p>}
+      </div>
     </section>
   );
 }

@@ -1,4 +1,7 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+// „Lokacja” i „Towar” w tablecie (4.12, dawniej zakładki bocznego paska). Klik w gniazdo na mapie
+// otwiera „Lokację”; przy przenoszeniu palety tablet się chowa, żeby wskazać gniazdo na mapie.
+
+import { memo, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import type { Location, Pallet, RackBay, Sku } from '../sim/model/types';
 import { moveTargetProblem, refillsPickFace } from '../sim/systems/tasks';
 import { pickFacesOf, putawayRating } from '../sim/wms/putaway';
@@ -9,9 +12,8 @@ import { INBOUND_ZONE, OUTBOUND_BUFFER_ZONE, OUTBOUND_ZONE } from '../sim/worldg
 import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
-import { searchSkus, useWorldIndex, type WorldIndex } from '../store/worldIndex';
-import { PeopleTab } from './PeopleTab';
-import { ResultsTab } from './ResultsTab';
+import { useTabletStore } from '../store/tabletStore';
+import { useWorldIndex, type WorldIndex } from '../store/worldIndex';
 import './LocationPanel.css';
 
 const TYPE_LABELS: Record<Location['type'], string> = {
@@ -26,42 +28,9 @@ const TYPE_LABELS: Record<Location['type'], string> = {
 
 const fmt = (n: number) => n.toLocaleString('pl-PL');
 
-export function LocationPanel() {
-  const tab = useSelectionStore((s) => s.panelTab);
-  const setTab = useSelectionStore((s) => s.setPanelTab);
-  const scrollRequest = useSelectionStore((s) => s.scrollRequest);
+// --- Lokacja ---
 
-  // Przewinięcie do elementu (TIR na placu, dostawa, trasa) – po narysowaniu zakładki.
-  useEffect(() => {
-    if (!scrollRequest) return;
-    const id = window.setTimeout(() => document.getElementById(scrollRequest.elementId)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
-    return () => window.clearTimeout(id);
-  }, [scrollRequest]);
-
-  return (
-    <aside className="location-panel">
-      <nav className="tabs">
-        <button type="button" className={tab === 'location' ? 'is-active' : undefined} onClick={() => setTab('location')}>
-          Lokacja
-        </button>
-        <button type="button" className={tab === 'sku' ? 'is-active' : undefined} onClick={() => setTab('sku')}>
-          Towar
-        </button>
-        <button type="button" className={tab === 'people' ? 'is-active' : undefined} onClick={() => setTab('people')}>
-          Ludzie
-        </button>
-        <button type="button" className={tab === 'results' ? 'is-active' : undefined} onClick={() => setTab('results')}>
-          Wyniki
-        </button>
-      </nav>
-      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
-    </aside>
-  );
-}
-
-// --- Zakładka Lokacja ---
-
-function LocationTab() {
+export function LocationApp() {
   const world = useSimStore((s) => s.world);
   const index = useWorldIndex();
   const selectedBayId = useSelectionStore((s) => s.selectedBayId);
@@ -71,21 +40,27 @@ function LocationTab() {
   const location = selectedLocationId ? world?.locations[selectedLocationId] : undefined;
 
   return (
-    <>
-      <MoveBanner />
-      <GoToForm />
-      {world && bay ? (
-        <>
+    <div className="loc-app">
+      <div className="loc-main">
+        <MoveBanner />
+        <GoToForm />
+        {world && bay ? (
           <BayGrid bay={bay} selectedId={selectedLocationId} />
-          {location ? <LocationDetails location={location} bay={bay} /> : <p className="hint">Kliknij lokację w siatce.</p>}
-        </>
-      ) : (
-        <>
-          <p className="hint">Kliknij gniazdo regału na planie albo wpisz adres, np. B-07-023-2-1.</p>
-          {index && <WarehouseSummary index={index} />}
-        </>
-      )}
-    </>
+        ) : (
+          <p className="hint">Kliknij gniazdo regału na mapie albo wpisz adres, np. B-07-023-2-1.</p>
+        )}
+      </div>
+      <div className="loc-side">
+        {world && bay && location ? (
+          <LocationDetails location={location} bay={bay} />
+        ) : (
+          <>
+            {world && bay && <p className="hint">Kliknij lokację w siatce – tu pojawią się jej szczegóły i paleta.</p>}
+            {index && <WarehouseSummary index={index} />}
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -95,15 +70,13 @@ function MoveBanner() {
   const palletId = useSelectionStore((s) => s.moveSourcePalletId);
   const cancelMove = useSelectionStore((s) => s.cancelMove);
   const goToLocation = useSelectionStore((s) => s.goToLocation);
-
-  useEffect(() => {
-    if (!palletId) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') cancelMove();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [palletId, cancelMove]);
+  const closeTablet = useTabletStore((s) => s.setOpen);
+  // Inne gniazdo wskazuje się na mapie – tablet się chowa (Esc na mapie rezygnuje z przenoszenia).
+  const pickOnMap = (
+    <button type="button" onClick={() => closeTablet(false)} title="Schowaj tablet i kliknij gniazdo na mapie">
+      Inne gniazdo na mapie
+    </button>
+  );
 
   const tasks = useSimStore((s) => s.tasks);
   if (!palletId || !world) return null;
@@ -134,10 +107,13 @@ function MoveBanner() {
             <span className="rating rating-pick">(fioletowa obwódka)</span>
           </p>
         )}
-        <p>Kliknij gniazdo na planie, a potem zieloną lokację w rezerwie. Pasek pod lokacją: zielony – blisko kompletacji, żółty – sąsiednia aleja, czerwony – daleko.</p>
-        <button type="button" onClick={cancelMove}>
-          Anuluj (Esc)
-        </button>
+        <p>Kliknij zieloną lokację w rezerwie albo wybierz inne gniazdo na mapie. Pasek pod lokacją: zielony – blisko kompletacji, żółty – sąsiednia aleja, czerwony – daleko.</p>
+        <div className="move-actions">
+          {pickOnMap}
+          <button type="button" onClick={cancelMove}>
+            Anuluj
+          </button>
+        </div>
       </div>
     );
   }
@@ -151,7 +127,7 @@ function MoveBanner() {
       <p>
         Przenosisz paletę <strong>{sku?.name ?? palletId}</strong> z <span className="mono">{pallet?.locationId ?? '–'}</span>.
       </p>
-      <p>Kliknij gniazdo na planie, a potem zieloną lokację w siatce.</p>
+      <p>Kliknij zieloną lokację w siatce albo wybierz inne gniazdo na mapie.</p>
       {home && (
         <p>
           Miejsce kompletacyjne:{' '}
@@ -161,9 +137,12 @@ function MoveBanner() {
         </p>
       )}
       <VehiclePicker />
-      <button type="button" onClick={cancelMove}>
-        Anuluj (Esc)
-      </button>
+      <div className="move-actions">
+        {pickOnMap}
+        <button type="button" onClick={cancelMove}>
+          Anuluj
+        </button>
+      </div>
     </div>
   );
 }
@@ -265,6 +244,13 @@ function BayGrid({ bay, selectedId }: { bay: RackBay; selectedId: string | null 
   const moveSourceId = useSelectionStore((s) => s.moveSourcePalletId);
   const cancelMove = useSelectionStore((s) => s.cancelMove);
   const moveVehicleId = useSelectionStore((s) => s.moveVehicleId);
+  const goToAddress = useSelectionStore((s) => s.goToAddress);
+  const closeTablet = useTabletStore((s) => s.setOpen);
+  const showOnMap = () => {
+    closeTablet(false);
+    // Pełny adres zaznaczonej lokacji – zostaje zaznaczona, a jej towar podświetlony na mapie.
+    goToAddress(selectedId ?? bay.id);
+  };
   const moveSource = moveSourceId ? world.pallets[moveSourceId] : undefined;
   const moveSku = moveSource?.skuId ? world.skus[moveSource.skuId] : undefined;
   // Paleta z bufora czeka na rozlokowanie: gracz zmienia miejsce wskazane przez WMS (etap 10b).
@@ -289,6 +275,9 @@ function BayGrid({ bay, selectedId }: { bay: RackBay; selectedId: string | null 
             {bay.side === 'left' ? 'lewa' : 'prawa'}
           </p>
         </div>
+        <button type="button" className="small bay-on-map" onClick={showOnMap} title="Zamknij tablet i pokaż gniazdo na mapie (z podświetlonym towarem zaznaczonej lokacji)">
+          📍 na mapie
+        </button>
       </header>
 
       <table className="bay-grid">
@@ -350,8 +339,11 @@ function BayGrid({ bay, selectedId }: { bay: RackBay; selectedId: string | null 
                     if (putawayRetarget) retargetPutaway(moveSource.id, loc.id);
                     else movePallet(moveSource.id, loc.id, moveVehicleId ?? undefined);
                     cancelMove();
+                    selectLocation(loc.id);
+                    return;
                   }
-                  selectLocation(loc.id);
+                  // Ponowny klik w zaznaczoną lokację ją odznacza (wraca podpowiedź i stan magazynu).
+                  selectLocation(loc.id === selectedId && !moveSource ? null : loc.id);
                 };
                 const title = [
                   loc.id,
@@ -567,55 +559,132 @@ function PalletDetails({ pallet }: { pallet: Pallet }) {
   );
 }
 
-// --- Zakładka Towar ---
+// --- Towar ---
 
-function SkuTab() {
+export function SkuApp() {
   const world = useSimStore((s) => s.world);
   const index = useWorldIndex();
   const selectedSkuId = useSelectionStore((s) => s.selectedSkuId);
   const selectSku = useSelectionStore((s) => s.selectSku);
   const [query, setQuery] = useState('');
+  const [zone, setZone] = useState<string>('all');
+  const skus = world?.skus;
+
+  // Lista liczy się od nowa tylko przy zmianie szukania albo filtra – nie z każdą migawką (towary się nie zmieniają).
+  // Strefę bierzemy z miejsca kompletacyjnego w chwili otwarcia zakładki (slotting zmienia się rzadko).
+  const rows = useMemo(() => skuRows(skus), [skus]);
+  const zones = useMemo(() => [...new Set(rows.map((r) => r.zone).filter((z): z is string => !!z))].sort(), [rows]);
+  const shown = useMemo(() => {
+    const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return rows.filter((r) => (zone === 'all' || r.zone === zone || (zone === 'none' && !r.zone)) && tokens.every((t) => r.text.includes(t)));
+  }, [rows, query, zone]);
 
   if (!world || !index) return <p className="hint">Generowanie magazynu…</p>;
   const sku = selectedSkuId ? world.skus[selectedSkuId] : undefined;
-  const results = searchSkus(index, query, 30);
+  const count = (z: string) => rows.filter((r) => (z === 'none' ? !r.zone : r.zone === z)).length;
 
   return (
-    <>
-      <div className="search">
-        <label htmlFor="sku-input">Szukaj towaru</label>
-        <input
-          id="sku-input"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="np. sok jabłkowy albo 100234"
-          spellCheck={false}
-          autoComplete="off"
-        />
-      </div>
-
-      {sku && <SkuCard sku={sku} index={index} />}
-
-      <section>
-        <h4 className="list-title">{query ? `Wyniki (${results.length}${results.length === 30 ? '+' : ''})` : 'Najszybciej rotujące'}</h4>
-        <ul className="sku-list">
-          {results.map((s) => (
-            <li key={s.id}>
-              <button type="button" className={s.id === selectedSkuId ? 'is-selected' : undefined} onClick={() => selectSku(s.id)}>
-                <span className={`abc abc-${s.abcClass}`}>{s.abcClass}</span>
-                <span className="sku-name">{s.name}</span>
-              </button>
-            </li>
+    <div className="sku-app">
+      <div className="sku-side">
+        <div className="search">
+          <label htmlFor="sku-input">Szukaj towaru</label>
+          <input
+            id="sku-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="np. sok jabłkowy albo 100234"
+            spellCheck={false}
+            autoComplete="off"
+          />
+        </div>
+        <div className="segmented sku-zones" role="group" aria-label="Strefa kompletacji">
+          <button type="button" className={zone === 'all' ? 'is-active' : undefined} onClick={() => setZone('all')}>
+            Wszystkie {rows.length}
+          </button>
+          {zones.map((z) => (
+            <button key={z} type="button" className={zone === z ? 'is-active' : undefined} onClick={() => setZone(z)} title={ZONE_NAMES[z] ?? z}>
+              Strefa {z} {count(z)}
+            </button>
           ))}
-          {results.length === 0 && <li className="hint">Nic nie znaleziono.</li>}
-        </ul>
-      </section>
-    </>
+          {count('none') > 0 && (
+            <button type="button" className={zone === 'none' ? 'is-active' : undefined} onClick={() => setZone('none')} title="Towary bez miejsca kompletacyjnego">
+              Bez miejsca {count('none')}
+            </button>
+          )}
+        </div>
+        <h4 className="list-title">
+          {shown.length} {shown.length === 1 ? 'towar' : 'towarów'} · od najszybciej rotujących
+        </h4>
+        <SkuList rows={shown} selectedId={selectedSkuId} onSelect={selectSku} />
+      </div>
+      <div className="sku-main">
+        {sku ? <SkuCard sku={sku} index={index} /> : <p className="hint">Wybierz towar z listy albo wyszukaj go po nazwie lub numerze.</p>}
+      </div>
+    </div>
   );
 }
 
+interface SkuRow {
+  sku: Sku;
+  text: string;
+  /** Strefa miejsca kompletacyjnego (A, B, C) albo null – towar bez miejsca. */
+  zone: string | null;
+  pickId: string | null;
+}
+
+function skuRows(skus: Record<string, Sku> | undefined): SkuRow[] {
+  const world = useSimStore.getState().world;
+  if (!skus || !world) return [];
+  const pickOf = new Map<string, Location>();
+  for (const l of Object.values(world.locations)) if (l.pickSku && !pickOf.has(l.pickSku.skuId)) pickOf.set(l.pickSku.skuId, l);
+  return Object.values(skus)
+    .sort((a, b) => b.avgDailyCartons - a.avgDailyCartons)
+    .map((sku) => {
+      const pick = pickOf.get(sku.id);
+      return { sku, text: `${sku.id} ${sku.name}`.toLowerCase(), zone: pick?.zone ?? null, pickId: pick?.id ?? null };
+    });
+}
+
+/** Cała lista towarów – w memo, bo ma kilka tysięcy wierszy i nie zależy od migawki. */
+const SkuList = memo(function SkuList({ rows, selectedId, onSelect }: { rows: SkuRow[]; selectedId: string | null; onSelect: (id: string) => void }) {
+  return (
+    <ul className="sku-list sku-list-all">
+      {rows.map(({ sku: s, pickId }) => (
+        <li key={s.id}>
+          <button type="button" className={s.id === selectedId ? 'is-selected' : undefined} onClick={() => onSelect(s.id)}>
+            <span className={`abc abc-${s.abcClass}`} title={`Klasa rotacji ${s.abcClass}`}>
+              {s.abcClass}
+            </span>
+            <span className="sku-name">{s.name}</span>
+            <span className="sku-pick mono">{pickId ? pickId.slice(0, 4) : '–'}</span>
+            <span className="sku-speed" title="Średnie zejście, kartony na dzień">
+              {fmt(s.avgDailyCartons)}/d
+            </span>
+          </button>
+        </li>
+      ))}
+      {rows.length === 0 && <li className="hint">Nic nie znaleziono.</li>}
+    </ul>
+  );
+});
+
 function SkuCard({ sku, index }: { sku: Sku; index: WorldIndex }) {
-  const goToAddress = useSelectionStore((s) => s.goToAddress);
+  const goTo = useSelectionStore((s) => s.goToAddress);
+  const openApp = useTabletStore((s) => s.openApp);
+  const closeTablet = useTabletStore((s) => s.setOpen);
+  const focusPoint = useSelectionStore((s) => s.focusPoint);
+  // Kamera na miejsce kompletacyjne (bez zaznaczania gniazda – podświetlenie towaru zostaje czytelne).
+  const showOnMap = () => {
+    closeTablet(false);
+    const firstReserve = pallets[0]?.locationId;
+    const at = pick ?? (firstReserve ? useSimStore.getState().world?.locations[firstReserve] : undefined);
+    if (at) focusPoint(at.x, at.y);
+  };
+  // Adres z karty towaru – „Lokacja” na tym gnieździe (mapa też się na nie ustawia).
+  const goToAddress = (id: string) => {
+    goTo(id);
+    openApp('location');
+  };
   const pallets = index.palletsBySku.get(sku.id) ?? [];
   const pick = index.pickBySku.get(sku.id);
   const cartons = pallets.reduce((s, p) => s + (p.lines[0]?.cartons ?? 0), 0);
@@ -625,7 +694,12 @@ function SkuCard({ sku, index }: { sku: Sku; index: WorldIndex }) {
 
   return (
     <section className="details sku-card">
-      <h3>{sku.name}</h3>
+      <div className="sku-card-head">
+        <h3>{sku.name}</h3>
+        <button type="button" className="small" onClick={showOnMap} title="Zamknij tablet i pokaż towar na mapie: fioletowe – miejsce kompletacyjne, zielone – rezerwa">
+          📍 na mapie
+        </button>
+      </div>
       <p className="sku-meta">
         <span className="mono">{sku.id}</span> · {CATEGORY_LABELS[sku.category]} ·{' '}
         <span className={`abc abc-${sku.abcClass}`}>{sku.abcClass}</span>

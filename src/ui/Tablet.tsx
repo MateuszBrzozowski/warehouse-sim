@@ -8,11 +8,16 @@ import { useSimStore } from '../store/simStore';
 import { type TabletApp, useTabletStore } from '../store/tabletStore';
 import { DocksPanel } from './DocksPanel';
 import { InboundApp } from './InboundApp';
+import { LocationApp, SkuApp } from './LocationApp';
 import { OfficePanel } from './OfficePanel';
 import { OutboundApp } from './OutboundApp';
+import { PeopleApp } from './PeopleApp';
 import { PickingApp } from './PickingApp';
 import { ReachApp } from './ReachApp';
+import { ResultsApp } from './ResultsApp';
 import { YardApp } from './YardApp';
+// Wspólne klasy kart, list i siatki gniazd (dawny boczny pasek) – część aplikacji z nich korzysta.
+import './LocationPanel.css';
 import './Tablet.css';
 
 const APPS: { id: TabletApp; icon: string; label: string }[] = [
@@ -23,6 +28,10 @@ const APPS: { id: TabletApp; icon: string; label: string }[] = [
   { id: 'inbound', icon: '📥', label: 'Przyjęcia' },
   { id: 'outbound', icon: '📤', label: 'Wysyłki' },
   { id: 'office', icon: '📄', label: 'Biuro' },
+  { id: 'people', icon: '👷', label: 'Ludzie' },
+  { id: 'location', icon: '🔲', label: 'Lokacja' },
+  { id: 'sku', icon: '🏷️', label: 'Towar' },
+  { id: 'results', icon: '📊', label: 'Wyniki' },
 ];
 
 export function Tablet() {
@@ -89,6 +98,10 @@ export function Tablet() {
               {(open || shown) && app === 'inbound' && <InboundApp />}
               {(open || shown) && app === 'outbound' && <OutboundApp />}
               {(open || shown) && app === 'office' && <OfficePanel board />}
+              {(open || shown) && app === 'people' && <PeopleApp />}
+              {(open || shown) && app === 'location' && <LocationApp />}
+              {(open || shown) && app === 'sku' && <SkuApp />}
+              {(open || shown) && app === 'results' && <ResultsApp />}
               {(open || shown) && app === 'docks' && (
                 // Klasy zakładki „Plac” – karty doków wyglądają tak samo jak w pasku.
                 <div className="inbound-tab yard-tab docks-app">

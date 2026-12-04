@@ -8,7 +8,6 @@ import { useSimStore } from './simStore';
 import { useTabletStore } from './tabletStore';
 
 export type GoToResult = 'ok' | 'invalid' | 'notFound';
-export type PanelTab = 'location' | 'sku' | 'people' | 'results';
 
 /** Prośba o wycentrowanie widoku; seq rośnie, żeby ponowne „Idź do” też działało. */
 export type FocusRequest = { seq: number } & ({ bayId: Id } | { x: number; y: number });
@@ -17,7 +16,6 @@ export type FocusRequest = { seq: number } & ({ bayId: Id } | { x: number; y: nu
 export type CameraRequest = { seq: number } & ({ kind: 'fit' } | { kind: 'follow'; vehicleId: Id });
 
 interface SelectionStore {
-  panelTab: PanelTab;
   selectedBayId: Id | null;
   selectedLocationId: Id | null;
   selectedSkuId: Id | null;
@@ -34,11 +32,8 @@ interface SelectionStore {
   cameraRequest: CameraRequest | null;
   /** TIR zaznaczony (klik w niego na planie albo odnośnik) – obwódka na mapie i w „Placu”. */
   selectedTruckId: Id | null;
-  /** Prośba o przewinięcie panelu do elementu o tym id (seq jak wyżej). */
-  scrollRequest: { elementId: string; seq: number } | null;
   /** Link z karty TIR-a: dostawa – Przyjęcia, trasa – Wysyłki (obie w tablecie), przewinięcie do niej. */
   openTruckInTab: (truckId: Id) => void;
-  setPanelTab: (tab: PanelTab) => void;
   selectBay: (bayId: Id | null) => void;
   selectLocation: (locationId: Id | null) => void;
   selectSku: (skuId: Id | null) => void;
@@ -50,7 +45,7 @@ interface SelectionStore {
   fitHall: () => void;
   /** Kamera na wózku i za nim (do przesunięcia widoku albo „Pokaż całą halę”). */
   followVehicle: (vehicleId: Id) => void;
-  /** Pokaż lokację: gniazdo w panelu i na planie; naczepa (dok) – tylko widok na nią. */
+  /** Pokaż lokację: gniazdo zaznaczone (w „Lokacji”) i na planie; naczepa (dok) – tylko widok na nią. Tabletu nie otwiera. */
   goToLocation: (locationId: Id) => void;
   startMove: (palletId: Id) => void;
   cancelMove: () => void;
@@ -59,7 +54,6 @@ interface SelectionStore {
 }
 
 export const useSelectionStore = create<SelectionStore>((set, get) => ({
-  panelTab: 'location',
   selectedBayId: null,
   selectedLocationId: null,
   selectedSkuId: null,
@@ -71,7 +65,6 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
   focusRequest: null,
   cameraRequest: null,
   selectedTruckId: null,
-  scrollRequest: null,
 
   openTruckInTab: (truckId) => {
     const isRoute = useSimStore.getState().routes.some((r) => r.id === truckId);
@@ -80,13 +73,20 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
     else useTabletStore.getState().showInbound(truckId);
   },
 
-  setPanelTab: (tab) => set({ panelTab: tab }),
-
-  selectBay: (bayId) => set({ selectedBayId: bayId, selectedLocationId: null, panelTab: 'location' }),
+  // Klik w gniazdo na mapie: „Lokacja” w tablecie (4.12, bez bocznego paska). Ponowny klik w zaznaczone
+  // gniazdo je odznacza (Lokacja wraca do stanu magazynu) – poza przenoszeniem palety, gdzie gniazdo jest celem.
+  selectBay: (bayId) => {
+    if (bayId && bayId === get().selectedBayId && !get().moveSourcePalletId) bayId = null;
+    set({ selectedBayId: bayId, selectedLocationId: null });
+    if (bayId) useTabletStore.getState().openApp('location');
+  },
 
   selectLocation: (locationId) => set({ selectedLocationId: locationId }),
 
-  selectSku: (skuId) => set({ selectedSkuId: skuId, panelTab: 'sku' }),
+  selectSku: (skuId) => {
+    set({ selectedSkuId: skuId });
+    if (skuId) useTabletStore.getState().openApp('sku');
+  },
 
   selectVehicle: (vehicleId) => set({ selectedVehicleId: vehicleId }),
 
@@ -108,7 +108,11 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
     if (loc) get().focusPoint(loc.x, loc.y);
   },
 
-  startMove: (palletId) => set({ moveSourcePalletId: palletId, panelTab: 'location' }),
+  // Gniazdo docelowe wskazuje się na mapie, więc tablet się chowa; klik w gniazdo otwiera go na „Lokacji”.
+  startMove: (palletId) => {
+    set({ moveSourcePalletId: palletId });
+    useTabletStore.getState().setOpen(false);
+  },
 
   cancelMove: () => set({ moveSourcePalletId: null }),
 
@@ -133,7 +137,6 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
       selectedBayId: bayId,
       selectedLocationId: locationId,
       focusRequest: { bayId, seq },
-      panelTab: 'location',
     });
     return 'ok';
   },

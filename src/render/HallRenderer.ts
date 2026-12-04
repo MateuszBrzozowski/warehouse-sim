@@ -227,6 +227,8 @@ export class HallRenderer {
   private colorMode: ColorMode = 'zones';
   private bayFill: Record<Id, number> = {};
   private skuBayIds: Id[] = [];
+  /** Gniazda z miejscem kompletacyjnym wybranego towaru – fioletowa poświata zamiast zielonej. */
+  private skuPickBayIds: Id[] = [];
   private emptyPickBayIds: Id[] = [];
   /** Zapchane stanowiska P&D: komplet palet i nikt po nie nie jedzie (etap 10d). */
   private jammedHandoverBayIds: Id[] = [];
@@ -270,7 +272,7 @@ export class HallRenderer {
 
     this.app = app;
     el.appendChild(app.canvas);
-    // Znaczniki towaru pod gniazdami: wystają spod nich jako zielona obwódka.
+    // Znaczniki towaru nad gniazdami: cienka ramka i lekka poświata (4.12 – gruba obwódka spod spodu była brzydka).
     this.world.addChild(
       this.yardFloor,
       this.floor,
@@ -278,8 +280,8 @@ export class HallRenderer {
       this.dockState,
       this.trucks,
       this.dockAlerts,
-      this.skuMarks,
       this.bays,
+      this.skuMarks,
       this.aisleStatusLayer,
       this.subzoneLines,
       this.aisleHoverLayer,
@@ -453,8 +455,9 @@ export class HallRenderer {
     for (const id of this.putawayPickBayIds) frame(id, PUTAWAY_PICK_COLOR, 0.6);
   }
 
-  setSkuBays(bayIds: Id[]): void {
+  setSkuBays(bayIds: Id[], pickBayIds: Id[] = []): void {
     this.skuBayIds = bayIds;
+    this.skuPickBayIds = pickBayIds;
     this.redrawSkuMarks();
   }
 
@@ -872,12 +875,20 @@ export class HallRenderer {
   private redrawSkuMarks(): void {
     this.skuMarks.clear();
     if (!this.layout) return;
-    const m = 0.25;
-    for (const id of this.skuBayIds) {
-      const b = this.layout.bays[id];
-      if (!b) continue;
-      this.skuMarks.rect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m).fill(SKU_MARK_COLOR);
-    }
+    // Ramka przy samym gnieździe i półprzezroczyste wypełnienie – widać przy całej hali, a nie zasłania
+    // sąsiednich gniazd. Kompletacja fioletowa, rezerwa zielona.
+    const mark = (id: Id, color: string) => {
+      const b = this.layout!.bays[id];
+      if (!b) return;
+      const m = 0.1;
+      this.skuMarks
+        .rect(b.x - m, b.y - m, b.w + 2 * m, b.h + 2 * m)
+        .fill({ color, alpha: 0.35 })
+        .stroke({ width: 0.22, color, alignment: 1 });
+    };
+    const picks = new Set(this.skuPickBayIds);
+    for (const id of this.skuBayIds) if (!picks.has(id)) mark(id, SKU_MARK_COLOR);
+    for (const id of picks) mark(id, PUTAWAY_PICK_COLOR);
   }
 
   private redrawHighlight(): void {

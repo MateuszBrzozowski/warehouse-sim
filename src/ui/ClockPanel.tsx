@@ -2,7 +2,6 @@ import { useEffect } from 'react';
 import { SPEEDS } from '../sim/engine';
 import { dateAt, formatClock, formatDateWithWeekday, readClock, shiftAt } from '../sim/time';
 import type { Shift } from '../sim/model/types';
-import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { useTabletStore } from '../store/tabletStore';
 import './ClockPanel.css';
@@ -17,7 +16,7 @@ export function ClockPanel() {
   const snapshot = useSimStore((s) => s.snapshot);
   const togglePause = useSimStore((s) => s.togglePause);
   const setSpeed = useSimStore((s) => s.setSpeed);
-  const setPanelTab = useSelectionStore((s) => s.setPanelTab);
+  const openApp = useTabletStore((s) => s.openApp);
   const toggleTablet = useTabletStore((s) => s.toggle);
 
   // Spacja = pauza, jak w większości symulatorów; 1–5 = prędkości po kolei (x1, x5, x10, x30, x60).
@@ -84,7 +83,7 @@ export function ClockPanel() {
       <button
         type="button"
         className={`clock-balance ${snapshot.economy.balance < 0 ? 'is-negative' : ''}`}
-        onClick={() => setPanelTab('results')}
+        onClick={() => openApp('results')}
         title="Saldo od przejęcia magazynu – kliknij, żeby zobaczyć wyniki dnia"
       >
         Saldo {Math.round(snapshot.economy.balance).toLocaleString('pl-PL')} zł

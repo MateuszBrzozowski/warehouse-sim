@@ -1,17 +1,9 @@
-.location-panel {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 0 14px 14px;
-  overflow-y: auto;
-  /* Miejsce na pasek przewijania zawsze zarezerwowane – szerokość panelu nie skacze między zakładkami. */
-  scrollbar-gutter: stable;
-  background: var(--panel);
-  border-left: 1px solid var(--border);
-  font-size: 14px;
-}
+/* Wspólne klasy dawnego bocznego paska (4.12: wszystko jest w tablecie, plik został pod tą nazwą). */
 
-.location-panel .hint {
+.loc-app .hint,
+.sku-app .hint,
+.people-app .hint,
+.results-app .hint {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
@@ -19,43 +11,6 @@
 
 .mono {
   font-family: ui-monospace, Consolas, monospace;
-}
-
-/* --- Zakładki --- */
-
-/* Zakładki w stałej siatce: 5 w wierszu, zawsze te same w tym samym miejscu (bez przeskakiwania). */
-.tabs {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  margin: 0 -14px;
-  background: var(--panel);
-  border-bottom: 1px solid var(--border);
-}
-
-.tabs button {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  padding: 10px 2px;
-  white-space: nowrap;
-  border: none;
-  border-bottom: 2px solid transparent;
-  background: none;
-  color: var(--muted);
-  font: inherit;
-  /* Po `font: inherit` – inaczej rozmiar wraca do dziedziczonego i napisy się ucinają (10 zakładek, etap 10d). */
-  font-size: 12.5px;
-  letter-spacing: -0.01em;
-  cursor: pointer;
-}
-
-.tabs button.is-active {
-  color: var(--text);
-  border-bottom-color: var(--accent);
-  font-weight: 600;
 }
 
 /* --- Wyszukiwanie --- */

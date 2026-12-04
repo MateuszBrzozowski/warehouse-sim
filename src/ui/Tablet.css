@@ -98,6 +98,8 @@
   gap: 6px;
   width: 84px;
   padding: 10px 6px;
+  /* 11 aplikacji – na niskim ekranie pasek ikon przewija się zamiast ucinać. */
+  overflow-y: auto;
   border-right: 1px solid var(--border);
   background: var(--panel);
 }
@@ -860,4 +862,180 @@
   flex-wrap: wrap;
   gap: 4px 12px;
   font-size: 13px;
+}
+
+/* --- Ludzie, Lokacja, Towar, Wyniki (4.12, dawny boczny pasek): dwie kolumny, każda przewija się sama --- */
+
+.tablet-app-body:has(> .people-app),
+.tablet-app-body:has(> .loc-app),
+.tablet-app-body:has(> .sku-app),
+.tablet-app-body:has(> .results-app) {
+  overflow: hidden;
+}
+
+.people-app,
+.loc-app,
+.sku-app,
+.results-app {
+  display: grid;
+  gap: 20px;
+  height: 100%;
+  min-height: 0;
+  font-size: 14px;
+}
+
+.people-app {
+  grid-template-columns: minmax(380px, 460px) minmax(0, 1fr);
+}
+
+.loc-app {
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 420px);
+}
+
+.sku-app {
+  grid-template-columns: minmax(380px, 540px) minmax(0, 1fr);
+}
+
+.results-app {
+  grid-template-columns: minmax(300px, 380px) minmax(0, 720px);
+}
+
+.people-app > div,
+.loc-app > div,
+.sku-app > div,
+.results-app > div {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding-right: 6px;
+}
+
+.people-app .people-list > h4 {
+  margin-top: 0;
+}
+
+/* Pracownik w jednym wierszu: kto i wprawa · co robi · stanowisko i zmiana. */
+.people-app .person {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.1fr) minmax(200px, 1fr) auto;
+  align-items: center;
+  gap: 4px 14px;
+  font-size: 13px;
+}
+
+.people-app .person .row + .row {
+  margin-top: 0;
+}
+
+.people-app .person .actions label {
+  white-space: nowrap;
+}
+
+.people-app .person .actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+}
+
+.people-app .person button.danger {
+  margin-left: 0;
+  border: 1px solid color-mix(in srgb, #d94a3d 50%, transparent);
+  background: none;
+}
+
+.results-app table {
+  font-size: 13.5px;
+}
+
+.results-app td,
+.results-app th {
+  padding: 3px 6px;
+}
+
+.people-app .shift-group summary {
+  font-size: 13px;
+}
+
+/* Lokacja: siatka gniazda szersza, komórki wyższe. */
+.loc-app .bay-header {
+  align-items: center;
+}
+
+.loc-app .bay-header .bay-on-map {
+  margin-left: auto;
+}
+
+.loc-app .bay-grid .cell {
+  min-height: 52px;
+}
+
+.loc-app .move-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.sku-app .sku-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sku-app .sku-card-head h3 {
+  margin: 0;
+}
+
+/* Towar: filtr strefy i pełna lista (kilka tysięcy wierszy – przeglądarka rysuje tylko widoczne). */
+.sku-app .sku-zones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sku-app .sku-zones button {
+  margin: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.sku-app .sku-zones button.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.sku-app .list-title {
+  margin: 0;
+}
+
+.sku-list-all li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 28px;
+}
+
+.sku-list-all .sku-name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.sku-list-all .sku-pick,
+.sku-list-all .sku-speed {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sku-list-all .sku-speed {
+  width: 64px;
+  text-align: right;
 }

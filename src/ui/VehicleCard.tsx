@@ -5,6 +5,7 @@ import { aislesOf, describeAisles, hasGroup, PICK_SUBZONE_IDS } from '../sim/wms
 import { motionEnd, sampleMotion } from '../sim/movement/motion';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
+import { useTabletStore } from '../store/tabletStore';
 import { PERMIT_FOR } from '../sim/systems/staff';
 import { tempoOn } from '../sim/worldgen/staff';
 import './VehicleCard.css';
@@ -375,9 +376,9 @@ function Cargo({ pallet, skus }: { pallet: Pallet; skus: Record<string, Sku> }) 
   );
 }
 
-/** Operator zaznaczonego wózka: kto, tempo, stan; zmiana obsady – w zakładce „Ludzie”. */
+/** Operator zaznaczonego wózka: kto, tempo, stan; zmiana obsady – w „Ludziach” w tablecie. */
 function OperatorLine({ v, workers }: { v: Equipment; workers: Worker[] }) {
-  const setPanelTab = useSelectionStore((s) => s.setPanelTab);
+  const openApp = useTabletStore((s) => s.openApp);
   if (workers.length === 0) return null;
   const op = v.operatorId ? workers.find((w) => w.id === v.operatorId) : undefined;
   return (
@@ -395,7 +396,7 @@ function OperatorLine({ v, workers }: { v: Equipment; workers: Worker[] }) {
       ) : (
         <span className="crew is-off">nikt – wózek stoi</span>
       )}{' '}
-      <button type="button" className="link" onClick={() => setPanelTab('people')}>
+      <button type="button" className="link" onClick={() => openApp('people')}>
         zmień
       </button>
     </p>

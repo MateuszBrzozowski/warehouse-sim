@@ -36,17 +36,23 @@ export function HallView() {
   const selectedTruckId = useSelectionStore((s) => s.selectedTruckId);
   const focusRequest = useSelectionStore((s) => s.focusRequest);
   const cameraRequest = useSelectionStore((s) => s.cameraRequest);
-  const panelTab = useSelectionStore((s) => s.panelTab);
+  const tabletApp = useTabletStore((s) => s.app);
   const selectedSkuId = useSelectionStore((s) => s.selectedSkuId);
   const movePalletId = useSelectionStore((s) => s.moveSourcePalletId);
   const moving = movePalletId !== null;
   const world = useSimStore((s) => s.world);
 
-  // Gniazda z wybranym towarem pokazujemy w zakładce Towar, a przy przenoszeniu palety –
+  // Gniazda z wybranym towarem pokazujemy, gdy w tablecie jest „Towar”, a przy przenoszeniu palety –
   // gniazda z tym samym towarem, żeby łatwo dołożyć ją obok reszty.
   const moveSkuId = movePalletId ? (world?.pallets[movePalletId]?.skuId ?? null) : null;
-  const shownSkuId = moveSkuId ?? (panelTab === 'sku' ? selectedSkuId : null);
+  // W „Lokacji”: towar zaznaczonej lokacji (paleta na niej albo towar przypisany do miejsca kompletacyjnego).
+  const selectedLocationId = useSelectionStore((s) => s.selectedLocationId);
+  const selectedLoc = selectedLocationId ? world?.locations[selectedLocationId] : undefined;
+  const locationSkuId = selectedLoc ? ((selectedLoc.palletIds[0] && world?.pallets[selectedLoc.palletIds[0]]?.skuId) || selectedLoc.pickSku?.skuId || null) : null;
+  const shownSkuId = moveSkuId ?? (tabletApp === 'sku' ? selectedSkuId : tabletApp === 'location' ? locationSkuId : null);
   const skuBays = (shownSkuId && index?.bayIdsBySku.get(shownSkuId)) || NO_BAYS;
+  // Gniazda z miejscami kompletacyjnymi towaru (fioletowe) – klucz tekstowy, żeby efekt nie ruszał co migawkę.
+  const skuPickKey = shownSkuId && world ? [...new Set(pickFacesOf(world, shownSkuId).map((l) => formatBayId(l)))].join(',') : '';
 
   // Paleta z bufora czeka na rozlokowanie, a gracz wskazuje jej miejsce: gniazdo kompletacyjne
   // towaru i propozycja WMS dostają obwódki (etap 10b).
@@ -95,8 +101,8 @@ export function HallView() {
   }, [colorMode, index]);
 
   useEffect(() => {
-    rendererRef.current?.setSkuBays(skuBays);
-  }, [skuBays]);
+    rendererRef.current?.setSkuBays(skuBays, skuPickKey ? skuPickKey.split(',') : []);
+  }, [skuBays, skuPickKey]);
 
   useEffect(() => {
     rendererRef.current?.setPutawayMarks(putawayPickKey ? [...new Set(putawayPickKey.split(','))] : [], proposalBayId);
@@ -255,6 +261,18 @@ export function HallView() {
     if (focusRequest) rendererRef.current?.focus(focusRequest);
   }, [focusRequest]);
 
+  // Esc przy przenoszeniu palety (tablet schowany): rezygnacja. Otwarty tablet zamyka się pierwszy
+  // (preventDefault w Tablet.tsx), więc jedno Esc nie robi dwóch rzeczy naraz.
+  useEffect(() => {
+    if (!moving) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape' || e.defaultPrevented || useTabletStore.getState().open) return;
+      useSelectionStore.getState().cancelMove();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [moving]);
+
   useEffect(() => {
     if (!cameraRequest) return;
     if (cameraRequest.kind === 'fit') rendererRef.current?.fitToHall();
@@ -293,7 +311,14 @@ export function HallView() {
         <button type="button" className={showAisleStatus ? 'is-active' : undefined} onClick={() => setShowAisleStatus((v) => !v)} title="Statusy alej kompletacji: czerwona – jest praca, nikt nie przypisany; zielona – ktoś przypisany">
           Statusy alej
         </button>
-        {moving && <span className="toolbar-hint">Kliknij gniazdo, potem lokację docelową w panelu</span>}
+        {moving && (
+          <span className="toolbar-hint">
+            Przenosisz paletę: kliknij gniazdo, potem lokację docelową w tablecie ·{' '}
+            <button type="button" onClick={() => useSelectionStore.getState().cancelMove()}>
+              Anuluj (Esc)
+            </button>
+          </span>
+        )}
       </div>
 
       <ul className="hall-legend">
@@ -323,7 +348,13 @@ export function HallView() {
         {skuBays.length > 0 && (
           <li>
             <span className="swatch" style={{ background: '#2fbf71' }} />
-            {moving ? 'Gniazda z tym samym towarem' : 'Gniazda z wybranym towarem'}
+            {moving ? 'Gniazda z tym samym towarem' : 'Rezerwa wybranego towaru'}
+          </li>
+        )}
+        {skuPickKey && (
+          <li>
+            <span className="swatch" style={{ background: '#c13cff' }} />
+            Miejsce kompletacyjne towaru
           </li>
         )}
         <li className="hint">Kółko: zoom · przytrzymaj kółko: przesuń · klik: zaznacz · klik w wózek: kamera za nim</li>
