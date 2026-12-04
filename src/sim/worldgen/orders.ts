@@ -23,7 +23,7 @@ export interface OutboundConfig {
    */
   minLineCartons: number;
   /**
-   * Przyjazd TIR-a trasy względem awizacji (godzina przed cut-off): część dużo wcześniej
+   * Przyjazd TIR-a trasy względem awizacji (1,5 h przed cut-off): część dużo wcześniej
    * (był w pobliżu, rozładował się blisko), część spóźniona, reszta mniej więcej na czas.
    */
   truckEarlyShare: number;
@@ -43,8 +43,8 @@ export const DEFAULT_OUTBOUND_CONFIG: OutboundConfig = {
   truckOnTimeMinutes: 20,
 };
 
-/** Awizowany przyjazd TIR-a trasy: godzina przed cut-off. */
-export const OUTBOUND_TRUCK_BEFORE_CUTOFF_S = 3600;
+/** Awizowany przyjazd TIR-a trasy: 1,5 h przed cut-off (4.12, z graczem – godzina nie mieściła załadunku i dokumentów z kolejką). */
+export const OUTBOUND_TRUCK_BEFORE_CUTOFF_S = 5400;
 
 /** Odchylenie faktycznego przyjazdu TIR-a trasy od awizacji (s). */
 function truckOffset(rng: Rng, config: OutboundConfig): number {

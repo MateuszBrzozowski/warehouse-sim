@@ -13,7 +13,7 @@
 // TIR jeździ po placu po prostych odcinkach (bez grafu wózków), tym samym planem ruchu
 // w czasie co wózki. Kolizji TIR–TIR na placu na razie nie pilnujemy.
 //
-// TIR wysyłkowy (trasa do sklepów) jest awizowany na godzinę przed cut-off, a przyjeżdża
+// TIR wysyłkowy (trasa do sklepów) jest awizowany 1,5 h przed cut-off, a przyjeżdża
 // wcześniej, na czas albo spóźniony – przez tę samą portiernię (wspólna kolejka). Za portiernią
 // skręca w prawo, drogą pod halą i wzdłuż prawej ściany jedzie pod dok trasy i cofa do rampy.
 // Bez wolnego doku WZ czeka na parkingu placu przyjęć albo na parkingu zewnętrznym (szczegóły
@@ -196,7 +196,7 @@ function seriesWaitReason(world: WorldState, a: InboundAppointment): string {
 // punktualnych), a gdy i tam nie ma miejsca – parking zewnętrzny. Z parkingu i z zewnątrz
 // TIR jedzie pod dok, gdy dyspozytor tras (systems/outbound.ts) przydzieli trasie dok.
 
-/** Awizowany przyjazd TIR-a trasy (godzina przed cut-off). */
+/** Awizowany przyjazd TIR-a trasy (1,5 h przed cut-off). */
 export function plannedTruckArrival(route: Route): SimTime {
   return route.cutoff - OUTBOUND_TRUCK_BEFORE_CUTOFF_S;
 }

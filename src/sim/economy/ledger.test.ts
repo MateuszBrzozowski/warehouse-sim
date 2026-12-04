@@ -3,8 +3,11 @@ import { createEmptyWorld } from '../engine';
 import type { Equipment, Route, Worker, WorldState } from '../model/types';
 import { balanceOf, bookInbound, bookRoute, dayKpi, dayMoney, emptyDayBook, routeDeadline, tickEconomy, todayBook } from './ledger';
 import { RATES } from './rates';
+import { OUTBOUND_TRUCK_BEFORE_CUTOFF_S } from '../worldgen/orders';
 
 const H = 3600;
+/** Awizacja trasy z cut-off 10:00. */
+const AW = 10 * H - OUTBOUND_TRUCK_BEFORE_CUTOFF_S;
 
 function route(cutoff: number, truckArrivedAt: number | null, departedAt: number): Route {
   return {
@@ -62,11 +65,11 @@ function kp(id: string, taskId: string | null): Equipment {
 
 describe('termin trasy', () => {
   it('TIR na czas – termin to cut-off', () => {
-    expect(routeDeadline(route(10 * H, 9 * H - 600, 0))).toBe(10 * H);
+    expect(routeDeadline(route(10 * H, AW - 600, 0))).toBe(10 * H);
   });
 
   it('TIR spóźniony o 40 min względem awizacji przesuwa termin o 40 min', () => {
-    expect(routeDeadline(route(10 * H, 9 * H + 40 * 60, 0))).toBe(10 * H + 40 * 60);
+    expect(routeDeadline(route(10 * H, AW + 40 * 60, 0))).toBe(10 * H + 40 * 60);
   });
 });
 
@@ -85,9 +88,9 @@ describe('księga dnia', () => {
   it('trasa na czas i kompletna liczy się do OTIF; spóźniona – kwadranse kary', () => {
     const world = createEmptyWorld(1);
     world.time = 10 * H;
-    bookRoute(world, route(10 * H, 9 * H, 10 * H), { pallets: 20, ordered: 1000, shipped: 1000, lost: none });
+    bookRoute(world, route(10 * H, AW, 10 * H), { pallets: 20, ordered: 1000, shipped: 1000, lost: none });
     world.time = 10 * H + 20 * 60;
-    bookRoute(world, route(10 * H, 9 * H, 10 * H + 20 * 60), { pallets: 18, ordered: 900, shipped: 880, lost: { noStock: 0, shelf: 5, late: 15 } });
+    bookRoute(world, route(10 * H, AW, 10 * H + 20 * 60), { pallets: 18, ordered: 900, shipped: 880, lost: { noStock: 0, shelf: 5, late: 15 } });
     const b = todayBook(world);
     expect(b.routes).toBe(2);
     expect(b.otif).toBe(1);
@@ -102,7 +105,7 @@ describe('księga dnia', () => {
   it('brak w magazynie nie psuje OTIF ani nie daje kary', () => {
     const world = createEmptyWorld(1);
     world.time = 10 * H;
-    bookRoute(world, route(10 * H, 9 * H, 10 * H), { pallets: 20, ordered: 1000, shipped: 990, lost: { noStock: 10, shelf: 0, late: 0 } });
+    bookRoute(world, route(10 * H, AW, 10 * H), { pallets: 20, ordered: 1000, shipped: 990, lost: { noStock: 10, shelf: 0, late: 0 } });
     const b = todayBook(world);
     expect(b.otif).toBe(1);
     expect(dayMoney(b).penalties.total).toBe(0);
@@ -112,7 +115,7 @@ describe('księga dnia', () => {
   it('spóźnienie przez TIR przewoźnika – bez kary', () => {
     const world = createEmptyWorld(1);
     world.time = 10 * H + 30 * 60;
-    bookRoute(world, route(10 * H, 9 * H + 45 * 60, 10 * H + 30 * 60), { pallets: 20, ordered: 1000, shipped: 1000, lost: none });
+    bookRoute(world, route(10 * H, AW + 45 * 60, 10 * H + 30 * 60), { pallets: 20, ordered: 1000, shipped: 1000, lost: none });
     const b = todayBook(world);
     expect(b.routesLate).toBe(0);
     expect(b.carrierLate).toBe(1);

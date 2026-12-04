@@ -135,9 +135,9 @@ export interface Route {
   paused?: boolean;
   /** „Na początek” (etap 10d): kiedy gracz dał trasę na początek kolejki kompletacji. */
   pickBumpedAt?: SimTime;
-  /** TIR trasy: awizowany na godzinę przed cut-off, przyjeżdża o truckEta przez portiernię. */
+  /** TIR trasy: awizowany 1,5 h przed cut-off, przyjeżdża o truckEta przez portiernię. */
   truck?: YardTruck | null;
-  /** Faktyczny przyjazd TIR-a pod portiernię (losowany w planie dnia); brak = punktualnie, godzinę przed cut-off. */
+  /** Faktyczny przyjazd TIR-a pod portiernię (losowany w planie dnia); brak = punktualnie, 1,5 h przed cut-off. */
   truckEta?: SimTime;
   /** Kiedy TIR trasy zarejestrował się na portierni (spóźnienie przewoźnika – pod kary w etapie 9). */
   truckArrivedAt?: SimTime | null;

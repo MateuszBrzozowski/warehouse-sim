@@ -8,9 +8,10 @@ import { Rng } from '../rng';
 // Pod rytm dnia z kontraktu (worldgen/contract.ts): rano lżej (reszta fali dziennej, początek
 // wieczornej, przyjęcia), po południu najciężej (wieczorna i start porannej), w nocy poranna i dzienna.
 export const DEFAULT_CREW: Record<Shift, Record<Permit, number>> = {
-  morning: { RT: 5, PT: 3, KP: 8, office: 1 },
-  afternoon: { RT: 5, PT: 3, KP: 14, office: 2 },
-  night: { RT: 3, PT: 3, KP: 8, office: 2 },
+  // Biuro 3/3/4 (4.12, z graczem): w nocy fala poranna – ok. 16 TIR-ów na godzinę do dokumentów.
+  morning: { RT: 5, PT: 3, KP: 8, office: 3 },
+  afternoon: { RT: 5, PT: 3, KP: 14, office: 3 },
+  night: { RT: 3, PT: 3, KP: 8, office: 4 },
 };
 
 /** Tempo nowego pracownika (własnego i z agencji) w pierwszym dniu. */
@@ -135,11 +136,12 @@ export function hireInitialStaff(world: WorldState, crew: Record<Shift, Record<P
   world.crewRequired = true;
 }
 
-/** Obsada „pełna” (próby wydajności, `?obsada=pelna`): na każdej zmianie człowiek na każdy wózek i 3 osoby w biurze. */
+/** Obsada „pełna” (domyślny start gry): na każdej zmianie człowiek na każdy wózek, w biurze jak w DEFAULT_CREW (3/3/4). */
 export function fullFleetCrew(world: WorldState): Record<Shift, Record<Permit, number>> {
   const count = (t: string) => Object.values(world.equipment).filter((e) => e.type === t).length;
-  const perShift = { RT: count('reachTruck'), PT: count('palletTruck'), KP: count('orderPicker'), office: 3 };
-  return { morning: { ...perShift }, afternoon: { ...perShift }, night: { ...perShift } };
+  const perShift = { RT: count('reachTruck'), PT: count('palletTruck'), KP: count('orderPicker') };
+  const office = (s: Shift) => DEFAULT_CREW[s].office;
+  return { morning: { ...perShift, office: office('morning') }, afternoon: { ...perShift, office: office('afternoon') }, night: { ...perShift, office: office('night') } };
 }
 
 /** Ilu kandydatów jest na rynku pracy każdego dnia. */

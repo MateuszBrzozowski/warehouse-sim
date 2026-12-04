@@ -658,7 +658,7 @@ function Arrival({ route: r }: { route: Route }) {
   if (r.truckArrivedAt == null) return null;
   const late = Math.floor((r.truckArrivedAt - plannedTruckArrival(r)) / 60);
   return (
-    <span className={late > 5 ? 'late' : 'muted'} title="Awizacja: godzina przed cut-off. Spóźnienie przewoźnika gra zapisuje osobno (kary w etapie 9).">
+    <span className={late > 5 ? 'late' : 'muted'} title="Awizacja: 1,5 h przed cut-off. Spóźnienie przewoźnika gra zapisuje osobno (kary w etapie 9).">
       {' '}
       · przyjechał {hhmm(r.truckArrivedAt)} (awizacja {hhmm(plannedTruckArrival(r))}
       {late > 5 && `, spóźniony ${late} min`})

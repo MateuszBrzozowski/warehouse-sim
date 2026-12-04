@@ -14,8 +14,9 @@ import { PAPERWORK_SECONDS } from './inbound';
 import { officeDesks } from './staff';
 import type { CommandResult } from './yard';
 
-const BASE_SECONDS = 8 * 60;
-const PER_STORE_SECONDS = 3 * 60;
+// 4.12 (z graczem): WZ drukuje WMS – trasa ok. 12 min zamiast 20 (biuro było wąskim gardłem fali porannej).
+const BASE_SECONDS = 6 * 60;
+const PER_STORE_SECONDS = 90;
 
 /** Czas dokumentów trasy: stała część (CMR, plomba, podpis) i WZ na każdy sklep. */
 export function paperworkSeconds(route: Route): number {

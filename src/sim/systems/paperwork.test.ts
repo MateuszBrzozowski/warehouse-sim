@@ -19,9 +19,9 @@ function routes(n: number, stores = 1) {
 }
 
 describe('dokumenty wysyłki', () => {
-  it('czas: 8 min + 3 min na sklep', () => {
+  it('czas: 6 min + 1,5 min na sklep', () => {
     const { rs } = routes(1, 4);
-    expect(paperworkSeconds(rs[0])).toBe((8 + 3 * 4) * 60);
+    expect(paperworkSeconds(rs[0])).toBe((6 + 1.5 * 4) * 60);
   });
 
   it('jedna osoba: trasy po kolei, bez priorytetu na koniec kolejki', () => {

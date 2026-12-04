@@ -92,7 +92,7 @@ export interface RouteOutcome {
 
 /**
  * Termin trasy z winy magazynu: cut-off przesunięty o spóźnienie TIR-a przewoźnika względem
- * awizacji (godzina przed cut-off). TIR, który przyjechał 40 min za późno, daje magazynowi 40 min więcej.
+ * awizacji (1,5 h przed cut-off). TIR, który przyjechał 40 min za późno, daje magazynowi 40 min więcej.
  */
 export function routeDeadline(route: Route): number {
   const planned = route.cutoff - OUTBOUND_TRUCK_BEFORE_CUTOFF_S;
