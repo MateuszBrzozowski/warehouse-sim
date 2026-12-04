@@ -32,13 +32,13 @@ import { cellsAt, cellsOnPhase, edgesOfCell, type CellId, type CellNet } from '.
 import { REACH_TRUCK } from '../movement/reachTruck';
 import { inOvertake, tryOvertakes } from './overtake';
 import { tryAisleShortcuts } from './shortcut';
-import { findPath } from '../pathing/astar';
+import { findPath, type PathOptions } from '../pathing/astar';
 import { aisleExitPath, nearestNode, nodeAtPoint, type Graph } from '../pathing/graph';
 import { formatBayId } from '../worldgen/address';
 import { cancelTask, createNextLeg, openTasks, refillsPickFace } from './tasks';
 import type { CommandResult } from './yard';
 import { doesTask, rolesFor } from '../wms/roles';
-import { freeHandoverFor, legsToAbsorb, legWorkSeconds, pickerFits, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
+import { freeHandoverFor, legsToAbsorb, legWorkSeconds, pickerFits, stopAisle, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
 import { noticeIdlePickers, orderPickTasks, updatePickZones } from './pickManual';
 import { heldByRoutePause } from './outbound';
 import { markPickStart, recordPickPace } from '../wms/pickForecast';
@@ -251,14 +251,14 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
       target.reservedByTaskId = task.id;
       changes.location(target.id);
     }
-    // Kompletator z kilkoma podstrefami (2.12) robi od razu kolejne części palety w swoich podstrefach –
-    // bez odstawiania na P&D. Liczymy przed rezerwacją: P&D potrzebne dopiero przed pierwszą obcą.
+    // Kompletator robi od razu kolejne części palety w swoich alejach – bez odstawiania na P&D.
+    // Liczymy przed rezerwacją: P&D potrzebne dopiero przed pierwszą obcą aleją.
     const absorb = task.type === 'pick' && !task.toLocationId ? legsToAbsorb(best, task) : 0;
     const nextLeg = task.type === 'pick' && !task.toLocationId ? task.legs?.[absorb] : undefined;
-    // Część palety, po której paleta jedzie dalej: musi być wolne P&D na wejściu do następnej podstrefy.
-    const handover = nextLeg ? freeHandoverFor(world, nextLeg.subzone) : null;
+    // Część palety, po której paleta jedzie dalej: wolne P&D następnej alei albo po drodze do niej.
+    const handover = nextLeg ? freeHandoverFor(world, nextLeg.aisle, lastAisleBefore(world, task, absorb)) : null;
     if (task.type === 'pick' && !task.toLocationId && !handover && (nextLeg || !task.fieldSpotId)) {
-      blocked.push({ task, reason: nextLeg ? `czeka na wolne P&D przed podstrefą ${nextLeg.subzone}` : 'czeka na miejsce dla palety' });
+      blocked.push({ task, reason: nextLeg ? `czeka na wolne P&D przy alei ${nextLeg.aisle}` : 'czeka na miejsce dla palety' });
       continue;
     }
     if (absorb > 0) absorbLegs(task, absorb);
@@ -292,6 +292,13 @@ function absorbLegs(task: Task, n: number): void {
     delete task.legs;
     if (task.fieldSpotId) task.toLocationId = task.fieldSpotId;
   }
+}
+
+/** Aleja, w której kompletator skończy przed odstawieniem: ostatnia z `absorb` doklejanych części albo ostatni przystanek. */
+function lastAisleBefore(world: WorldState, task: Task, absorb: number): string | null {
+  if (absorb > 0) return task.legs?.[absorb - 1]?.aisle ?? null;
+  const last = task.picks?.[task.picks.length - 1];
+  return last ? stopAisle(world, last) : null;
 }
 
 /** Czy wolny wózek może wziąć to zadanie (typ, role, przydziały gracza i automatu). */
@@ -549,7 +556,7 @@ function routeFrom(graph: Graph, eq: Equipment, t: SimTime, to: number, avoid?: 
     if (cut) {
       const here = nodeAtPoint(graph, cut.x, cut.y);
       if (here !== undefined) {
-        const path = findPath(graph, here, to, avoid);
+        const path = findPath(graph, here, to, avoid, pathOpts(eq));
         return path ? { path, heading } : null;
       }
       const ahead = nodeAtPoint(graph, cut.next.x, cut.next.y) ?? nearestNode(graph, cut.next.x, cut.next.y);
@@ -562,7 +569,7 @@ function routeFrom(graph: Graph, eq: Equipment, t: SimTime, to: number, avoid?: 
       // (przepis: zawraca się na skrzyżowaniu, nie w środku drogi).
       for (const node of [ahead, behind]) {
         if (node === undefined) continue;
-        const path = findPath(graph, node, to, avoid);
+        const path = findPath(graph, node, to, avoid, pathOpts(eq));
         if (path) return { path, start, heading };
       }
       return null;
@@ -572,7 +579,7 @@ function routeFrom(graph: Graph, eq: Equipment, t: SimTime, to: number, avoid?: 
   const exact = nodeAtPoint(graph, pos.x, pos.y);
   // Poza węzłem (np. wózek postawiony ręcznie): najpierw dojazd do najbliższego węzła.
   const here = exact ?? nearestNode(graph, pos.x, pos.y);
-  const path = findPath(graph, here, to, avoid);
+  const path = findPath(graph, here, to, avoid, pathOpts(eq));
   if (!path) return null;
   return exact !== undefined ? { path, heading } : { path, heading, start: { x: pos.x, y: pos.y } };
 }
@@ -637,6 +644,48 @@ function standOf(graph: Graph, at: AccessPoint | null): AccessPoint | null {
   return { x: n.x, y: n.y, heading: at.heading };
 }
 
+/** Opcje trasy wózka: kompletujący jeździ też przez cudze aleje (sprawdza je przed wlotem – shortcut.ts). */
+export function pathOpts(eq: Equipment): PathOptions | undefined {
+  return eq.type === 'orderPicker' ? { throughAisles: true } : undefined;
+}
+
+/** Czas przejazdu trasą (s) albo Infinity, gdy dojazdu nie ma. */
+function pathSeconds(graph: Graph, from: number | undefined, to: number | undefined, opts?: PathOptions): number {
+  if (from === undefined || to === undefined) return 0;
+  const path = findPath(graph, from, to, undefined, opts);
+  if (!path) return Infinity;
+  let s = 0;
+  for (let i = 1; i < path.length; i++) {
+    const e = graph.adjacency[path[i - 1]].find((q) => q.to === path[i]);
+    if (e) s += e.length / e.speedMps;
+  }
+  return s;
+}
+
+/**
+ * Postój przy lokacji z bliższej strony (P&D ma dwa dojazdy: z końcówki alei k i alei k-1,
+ * zasady 4.12): ta strona, przez którą droga od `from` do lokacji i od niej do `next` jest krótsza.
+ * Podejmujący z przystankami w alei k wybierze więc alei k, wyjeżdżający z k-1 – alei k-1.
+ */
+function standNear(world: WorldState, graph: Graph, eq: Equipment, loc: Location, from?: number, next?: number): AccessPoint | null {
+  const main = standOf(graph, accessOf(world, loc));
+  if (!loc.accessAlt || !main) return main;
+  const alt = standOf(graph, loc.accessAlt);
+  if (!alt) return main;
+  const cost = (at: AccessPoint) => {
+    const node = nodeAtPoint(graph, at.x, at.y);
+    if (node === undefined) return Infinity;
+    return pathSeconds(graph, from, node, pathOpts(eq)) + pathSeconds(graph, node, next, pathOpts(eq));
+  };
+  return cost(alt) < cost(main) ? alt : main;
+}
+
+/** Węzeł, z którego wózek rusza w chwili t (do wyboru strony P&D). */
+function nodeOfVehicle(graph: Graph, eq: Equipment, t: SimTime): number {
+  const pos = eq.motion ? sampleMotion(eq.motion, t) : eq;
+  return nodeAtPoint(graph, pos.x, pos.y) ?? nearestNode(graph, pos.x, pos.y);
+}
+
 function startTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, task: Task, changes: ChangeTracker): void {
   if (task.type === 'pick') {
     startPickTask(world, graph, net, eq, task, changes);
@@ -645,9 +694,10 @@ function startTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipment,
   const pallet = task.palletId ? world.pallets[task.palletId] : undefined;
   const source = pallet?.locationId ? world.locations[pallet.locationId] : undefined;
   const target = task.toLocationId ? world.locations[task.toLocationId] : undefined;
-  const atSource = source ? standOf(graph, accessOf(world, source)) : null;
-  const atTarget = target ? standOf(graph, accessOf(world, target)) : null;
+  const startNode = nodeOfVehicle(graph, eq, world.time + COMMIT_S);
+  const atSource = source ? standNear(world, graph, eq, source, startNode) : null;
   const sourceStop = atSource ? nodeAtPoint(graph, atSource.x, atSource.y) : undefined;
+  const atTarget = target ? standNear(world, graph, eq, target, sourceStop) : null;
   const targetStop = atTarget ? nodeAtPoint(graph, atTarget.x, atTarget.y) : undefined;
   if (!pallet || !source || !target || !atSource || !atTarget || sourceStop === undefined || targetStop === undefined) {
     cancelTask(world, task, changes);
@@ -657,7 +707,7 @@ function startTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipment,
   // Nowy plan od chwili przesądzonej; do niej wózek jedzie dotychczasowym.
   const now = world.time + COMMIT_S;
   const from = routeOut(world, graph, net, eq, now, sourceStop);
-  const toTarget = findPath(graph, sourceStop, targetStop);
+  const toTarget = findPath(graph, sourceStop, targetStop, undefined, pathOpts(eq));
   if (!from || !toTarget) {
     cancelTask(world, task, changes);
     return;
@@ -728,7 +778,8 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
       return { loc, at, node: at ? nodeAtPoint(graph, at.x, at.y) : undefined, index };
     })
     .filter((s) => !carried || !picks[s.index].done);
-  const atTarget = target ? standOf(graph, accessOf(world, target)) : null;
+  const lastStop = stops.length ? stops[stops.length - 1].node : undefined;
+  const atTarget = target ? standNear(world, graph, eq, target, lastStop) : null;
   const targetStop = atTarget ? nodeAtPoint(graph, atTarget.x, atTarget.y) : undefined;
   if (!target || !atTarget || targetStop === undefined || stops.length === 0 || stops.some((s) => !s.at || s.node === undefined)) {
     cancelTask(world, task, changes);
@@ -737,25 +788,25 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
   const now = world.time + COMMIT_S;
   // Dalsza część palety: najpierw po paletę na P&D.
   const source = !carried && task.fromLocationId ? world.locations[task.fromLocationId] : undefined;
-  const atSource = source ? standOf(graph, accessOf(world, source)) : null;
+  const atSource = source ? standNear(world, graph, eq, source, nodeOfVehicle(graph, eq, now), stops[0].node) : null;
   const sourceStop = atSource ? nodeAtPoint(graph, atSource.x, atSource.y) : undefined;
   if (source && (!waiting || waiting.locationId !== source.id || !atSource || sourceStop === undefined)) {
     cancelTask(world, task, changes);
     return;
   }
   const from = routeOut(world, graph, net, eq, now, source ? sourceStop! : stops[0].node!);
-  const toFirst = source ? findPath(graph, sourceStop!, stops[0].node!) : null;
+  const toFirst = source ? findPath(graph, sourceStop!, stops[0].node!, undefined, pathOpts(eq)) : null;
   if (source && !toFirst) {
     cancelTask(world, task, changes);
     return;
   }
   const legs: number[][] = [];
   for (let i = 1; i < stops.length; i++) {
-    const leg = stops[i].node === stops[i - 1].node ? [stops[i].node!] : findPath(graph, stops[i - 1].node!, stops[i].node!);
+    const leg = stops[i].node === stops[i - 1].node ? [stops[i].node!] : findPath(graph, stops[i - 1].node!, stops[i].node!, undefined, pathOpts(eq));
     if (!leg) break;
     legs.push(leg);
   }
-  const toTarget = findPath(graph, stops[stops.length - 1].node!, targetStop);
+  const toTarget = findPath(graph, stops[stops.length - 1].node!, targetStop, undefined, pathOpts(eq));
   if (!from || legs.length !== stops.length - 1 || !toTarget) {
     cancelTask(world, task, changes);
     return;
@@ -830,9 +881,8 @@ function startPickTask(world: WorldState, graph: Graph, net: CellNet, eq: Equipm
 }
 
 /**
- * KP z kilkoma podstrefami po swojej części palety (2.12): gdy następna część jest teraz w jego
- * podstrefach (gracz dołożył podstrefę w trakcie), zamiast odstawiać na P&D dokleja ją i jedzie
- * z paletą dalej – aż do pierwszej obcej. Sprawdzane do chwili odstawienia palety.
+ * KP po swojej części palety: gdy następna część jest teraz w jego alejach (gracz dołożył aleję
+ * w trakcie), zamiast odstawiać na P&D dokleja ją i jedzie z paletą dalej – aż do pierwszej obcej. Sprawdzane do chwili odstawienia palety.
  */
 function rejoinLegs(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, changes: ChangeTracker): void {
   const task = eq.taskId ? world.tasks[eq.taskId] : undefined;
@@ -844,7 +894,7 @@ function rejoinLegs(world: WorldState, graph: Graph, net: CellNet, eq: Equipment
   const put = eq.motion?.phases.find((p) => p.event === 'put');
   if (!put || put.start <= world.time + COMMIT_S) return;
   const nextLeg = task.legs[absorb];
-  const handover = nextLeg ? freeHandoverFor(world, nextLeg.subzone) : null;
+  const handover = nextLeg ? freeHandoverFor(world, nextLeg.aisle, lastAisleBefore(world, task, absorb)) : null;
   if (nextLeg ? !handover : !task.fieldSpotId) return;
 
   const old = task.toLocationId ? world.locations[task.toLocationId] : undefined;
@@ -956,7 +1006,7 @@ function safeExit(graph: Graph, net: CellNet, eq: Equipment, from: number): { ex
   const mouth = exit[exit.length - 1];
   if (exit.length < 2 || !onJunction(mouth, exit[exit.length - 2])) return { exit, onward: null };
   const home = nodeAtPoint(graph, eq.home.x, eq.home.y) ?? nearestNode(graph, eq.home.x, eq.home.y);
-  const onward = findPath(graph, mouth, home);
+  const onward = findPath(graph, mouth, home, undefined, pathOpts(eq));
   return { exit, onward: onward && onward.length > 1 ? onward : null };
 }
 

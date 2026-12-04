@@ -55,6 +55,8 @@ export interface Track {
   twin?: number;
   /** Zatoczka stanowiska P&D (krótki ślepy wjazd): pracujący w niej trzyma skrzyżowanie przed nią, aż wyjedzie. */
   bay?: boolean;
+  /** Końcówka alei przy P&D (jeden tor w obie strony): zwykły przejazd alei, nie pas „dojazd, nie przejazd”. */
+  aisleEnd?: boolean;
 }
 
 export interface Graph {
@@ -264,6 +266,7 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
     const dy = d.line.horiz ? 0 : d.sign;
     const track: Track = { id: tracks.length, nodes: ids, dist, length: dist[dist.length - 1] ?? 0, dx, dy };
     if (d.line.lanes.some((l) => l.id.startsWith('handover-'))) track.bay = true;
+    if (d.line.single && d.line.lanes.some((l) => l.aisleKey)) track.aisleEnd = true;
     tracks.push(track);
   }
   // Jeden tor w obie strony: tory „tam” i „z powrotem” to bliźniaki (kolejne definicje tej samej linii).
@@ -306,7 +309,7 @@ export function buildGraph(lanes: DriveLane[], extraPoints: StopPoint[]): Graph 
 
 /** Graf całej hali: pasy + postoje przed gniazdami (po stronie gniazda) + postoje wózków. */
 export function buildLayoutGraph(layout: Layout): Graph {
-  const stops: StopPoint[] = Object.values(layout.bays).map((b) => ({ x: b.accessX, y: b.accessY, heading: bayHeading(b) }));
+  const stops: StopPoint[] = Object.values(layout.bays).flatMap((b) => [{ x: b.accessX, y: b.accessY, heading: bayHeading(b) }, ...(b.accessAlt ? [b.accessAlt] : [])]);
   const homes = Object.values(layout.homes).flat().map((h) => ({ x: h.x, y: h.y }));
   return buildGraph(layout.lanes, [...stops, layout.parking, layout.dockParking, ...homes]);
 }
@@ -358,8 +361,10 @@ export function nearestNode(graph: Graph, x: number, y: number): number {
 /**
  * Najszybsza droga z węzła w wąskiej alei do jej końca (styku z inną drogą).
  * Null, gdy węzeł nie leży w alei – wózek już jest na alei głównej.
+ * `notVia`: węzły, którymi nie wolno (wjazd – końcówka alei przy P&D jest dwukierunkowa,
+ * a przejazd przez aleję ma wyjechać drugim końcem, nie wrócić tym samym).
  */
-export function aisleExitPath(graph: Graph, from: number): number[] | null {
+export function aisleExitPath(graph: Graph, from: number, notVia?: Set<number>): number[] | null {
   const key = graph.adjacency[from].find((e) => e.aisleKey)?.aisleKey;
   if (!key) return null;
   const isExit = (n: number) => graph.adjacency[n].some((e) => e.aisleKey !== key);
@@ -381,7 +386,7 @@ export function aisleExitPath(graph: Graph, from: number): number[] | null {
       break;
     }
     for (const e of graph.adjacency[n]) {
-      if (e.aisleKey !== key) continue;
+      if (e.aisleKey !== key || notVia?.has(e.to)) continue;
       const t = time.get(n)! + e.length / e.speedMps;
       if (t < (time.get(e.to) ?? Infinity)) {
         time.set(e.to, t);

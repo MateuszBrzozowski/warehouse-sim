@@ -132,8 +132,13 @@ describe('sieć odcinków całej hali', () => {
     for (const c of net.cells.values()) if (c.kind === 'lane') expect(c.to! - c.from!).toBeLessThanOrEqual(CELL_MAX_M + 1e-9);
     const b07 = [...net.cells.values()].filter((c) => c.aisleKey === 'B-07');
     expect(b07.length).toBeGreaterThan(20);
-    expect(new Set(b07.map((c) => c.track)).size).toBe(1);
-    expect(graph.tracks[b07[0].track!].dx).toBe(1);
+    // Między regałami jeden tor w kierunku ruchu; końcówki przy P&D (tu obie) – jeden tor w obie strony.
+    const racks = b07.filter((c) => !c.single);
+    expect(new Set(racks.map((c) => c.track)).size).toBe(1);
+    expect(graph.tracks[racks[0].track!].dx).toBe(1);
+    expect(new Set(b07.filter((c) => c.single).map((c) => c.track)).size).toBe(2);
+    // Styk końcówki z aleją między regałami to nie skrzyżowanie.
+    expect(b07.every((c) => c.kind === 'lane')).toBe(true);
   });
 
   it('każde stanowisko przed gniazdem leży na odcinku toru (nie na kratce skrzyżowania)', () => {

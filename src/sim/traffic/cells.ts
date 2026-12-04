@@ -78,11 +78,16 @@ export function buildCells(graph: Graph): CellNet {
   const junctionOfNode = new Map<number, CellId>();
   // Węzły leżące na co najmniej dwóch torach = punkty przecięcia.
   const onTracks = new Map<number, number>();
-  // Bliźniak toru jednotorowego to ta sama droga – nie tworzy przecięć.
+  // Bliźniak toru jednotorowego to ta sama droga – nie tworzy przecięć. Przecięcie to węzeł
+  // na torze poziomym i pionowym naraz: styk współliniowych torów (końcówka alei przy P&D
+  // przechodząca w aleję między regałami) to ciąg dalszy drogi, nie skrzyżowanie.
+  const horizOn = new Set<number>();
+  const vertOn = new Set<number>();
   for (const t of graph.tracks) {
     if (t.twin !== undefined && t.twin < t.id) continue;
-    for (const n of t.nodes) onTracks.set(n, (onTracks.get(n) ?? 0) + 1);
+    for (const n of t.nodes) (t.dx !== 0 ? horizOn : vertOn).add(n);
   }
+  for (const n of horizOn) if (vertOn.has(n)) onTracks.set(n, 2);
   // Punkty przecięcia bliżej siebie niż szerokość kratki (np. wylot alei 0,6 m od pasa pola
   // wysyłki) mają wspólną kratkę – inaczej dwa wózki stałyby w dwóch „różnych” kratkach
   // jeden na drugim. Sklejanie łańcuchowe (union-find), id kratki od najmniejszego węzła.

@@ -1,4 +1,4 @@
-// Liczenie kompletacji: ile pracy czeka w podstrefach, o której skończą trasy z obecnymi
+// Liczenie kompletacji: ile pracy czeka w grupach alej (dawnych podstrefach), o której skończą trasy z obecnymi
 // kompletatorami (KP), ilu KP potrzeba, żeby zdążyć przed cut-off, i co się stanie po puszczeniu
 // kolejnej fali. Tylko szacunek – nic tu nie steruje wózkami, gracz decyduje.
 //
@@ -13,8 +13,8 @@
 //   jednego KP przypada najwięcej pracy (licząc pracę tras z wcześniejszym cut-off). Do tego
 //   „ogon”: ostatnia paleta po wyjściu z tej podstrefy przechodzi jeszcze przez dalsze podstrefy
 //   swojej strefy – co najmniej jedna średnia część palety w każdej.
-// - KP rozdzielamy jak automat (splitPickers): proporcjonalnie do pracy, najwyżej 3 w podstrefie,
-//   przypięci przez gracza zostają tam, gdzie są.
+// - KP rozdzielamy na grupy alej (splitPickers): proporcjonalnie do pracy, najwyżej 3 na aleję
+//   grupy; przypisani przez gracza liczą się po trochu w każdej grupie, w której mają aleje.
 // - Wstrzymane trasy nie wchodzą do prognozy (nikt ich nie robi).
 // - „Zdąży” = kompletacja skończona przed cut-off minus czas dokumentów trasy (pickDeadline).
 
@@ -22,7 +22,10 @@ import { manned } from '../systems/staff';
 import type { Equipment, Id, Order, Route, Task, WorldState } from '../model/types';
 import { planPickPallets } from './picking';
 import { paperworkSeconds } from '../systems/paperwork';
-import { legWorkSeconds, MAX_PICKERS_PER_SUBZONE, PICK_SUBZONE_IDS, PICK_SUBZONES, splitLegs, splitPickers, zonesOf } from './pickZones';
+import { aislesOf, groupOfAisle, legWorkSeconds, PICK_SUBZONE_IDS, PICK_SUBZONES, splitLegs, splitPickers } from './pickZones';
+
+/** Górna granica liczby KP w szukaniu „potrzeba N” (flota ma 26). */
+const FORECAST_MAX_PICKERS = PICK_SUBZONE_IDS.length * 4;
 
 /**
  * Do kiedy kompletacja trasy musi się skończyć, żeby TIR wyjechał przed cut-off: cut-off minus
@@ -66,11 +69,12 @@ export function markPickStart(world: WorldState, task: Task): void {
 
 /** Część palety skończona: pomiar tempa podstrefy. */
 export function recordPickPace(world: WorldState, task: Task): void {
-  if (task.type !== 'pick' || !task.subzone || task.startedAt === undefined || !task.estimateS) return;
+  const group = task.aisle ? groupOfAisle(task.aisle) : null;
+  if (task.type !== 'pick' || !group || task.startedAt === undefined || !task.estimateS) return;
   const ratio = Math.min(PACE_MAX, Math.max(PACE_MIN, (world.time - task.startedAt) / task.estimateS));
   const pace = (world.pickPace ??= {});
-  const old = pace[task.subzone];
-  pace[task.subzone] = old === undefined ? ratio : old * (1 - PACE_SMOOTHING) + ratio * PACE_SMOOTHING;
+  const old = pace[group];
+  pace[group] = old === undefined ? ratio : old * (1 - PACE_SMOOTHING) + ratio * PACE_SMOOTHING;
 }
 
 // Zamówienia bez zadań: plan palet liczymy raz (linie i półki zmieniają się rzadko).
@@ -86,9 +90,10 @@ function unplannedWork(world: WorldState, order: Order): { work: Work; legs: Wor
   const legs = emptyWork();
   for (const stops of planPickPallets(world, lines)) {
     for (const leg of splitLegs(world, stops)) {
-      if (!(leg.subzone in work)) continue;
-      work[leg.subzone] += legWorkSeconds(leg.picks, false);
-      legs[leg.subzone]++;
+      const g = groupOfAisle(leg.aisle);
+      if (!g || !(g in work)) continue;
+      work[g] += legWorkSeconds(leg.picks, false);
+      legs[g]++;
     }
   }
   const out = { key, work, legs };
@@ -108,8 +113,9 @@ interface RouteLoad {
 function routeLoad(world: WorldState, route: Route, tasksByOrder: Map<Id, Task[]>): RouteLoad {
   const work = emptyWork();
   const legs = emptyWork();
-  const add = (sub: string, seconds: number) => {
-    if (!(sub in work)) return;
+  const add = (aisle: string, seconds: number) => {
+    const sub = groupOfAisle(aisle);
+    if (!sub || !(sub in work)) return;
     work[sub] += seconds;
     legs[sub]++;
   };
@@ -125,8 +131,8 @@ function routeLoad(world: WorldState, route: Route, tasksByOrder: Map<Id, Task[]
       continue;
     }
     for (const t of tasksByOrder.get(orderId) ?? []) {
-      if (t.subzone) add(t.subzone, legWorkSeconds(t.picks ?? [], t.status === 'inProgress'));
-      for (const l of t.legs ?? []) add(l.subzone, legWorkSeconds(l.picks, false));
+      if (t.aisle) add(t.aisle, legWorkSeconds(t.picks ?? [], t.status === 'inProgress'));
+      for (const l of t.legs ?? []) add(l.aisle, legWorkSeconds(l.picks, false));
     }
   }
   const leg = emptyWork();
@@ -200,7 +206,7 @@ function splitFor(work: Work, n: number, manual: Record<string, number>): Record
 function neededPickers(now: number, loads: RouteLoad[], manual: Record<string, number>): { needed: number; lost: number } {
   if (loads.length === 0) return { needed: 0, lost: 0 };
   const work = totalWork(loads);
-  const max = PICK_SUBZONE_IDS.length * MAX_PICKERS_PER_SUBZONE;
+  const max = FORECAST_MAX_PICKERS;
   const onTime = (n: number) => {
     const times = finishTimes(now, loads, splitFor(work, n, manual));
     return loads.filter((l) => {
@@ -252,11 +258,14 @@ export function pickForecast(world: WorldState): PickForecast {
   // „potrzeba N KP” – przy najlepszym rozstawieniu.
   const byPlayer = !!world.manual?.picking;
   const manual: Record<string, number> = {};
-  // Kompletator z kilkoma podstrefami (2.12) liczy się po trochu w każdej.
+  // Kompletator z alejami w kilku grupach liczy się po trochu w każdej (według liczby alej).
   for (const e of pickers) {
-    if (!byPlayer && !e.pickZoneManual) continue;
-    const zones = zonesOf(e);
-    for (const z of zones) manual[z] = (manual[z] ?? 0) + 1 / zones.length;
+    if (!byPlayer && !e.pickAislesManual) continue;
+    const aisles = aislesOf(e);
+    for (const a of aisles) {
+      const g = groupOfAisle(a);
+      if (g) manual[g] = (manual[g] ?? 0) + 1 / aisles.length;
+    }
   }
   const tasks = activePickTasks(world);
   // Trasy „na początek” robione są przed resztą.

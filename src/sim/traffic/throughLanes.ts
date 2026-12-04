@@ -39,7 +39,7 @@ export function throughLanes(net: CellNet): Index {
   idx = { lanes: [], byCell: new Map(), box: { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity } };
   const graph = net.graph;
   for (const t of graph.tracks) {
-    if (t.twin === undefined || t.twin < t.id || t.bay || t.nodes.length < 2) continue;
+    if (t.twin === undefined || t.twin < t.id || t.bay || t.aisleEnd || t.nodes.length < 2) continue;
     const segs = net.segs[t.id];
     const first = net.cells.get(segs[0]?.cell);
     const last = net.cells.get(segs[segs.length - 1]?.cell);

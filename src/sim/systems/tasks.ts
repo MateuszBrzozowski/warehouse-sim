@@ -202,8 +202,8 @@ export function cancelTask(world: WorldState, task: Task, changes: ChangeTracker
 }
 
 /**
- * Kompletacja palety przez podstrefy (pick and pass): przystanki dzielimy na części według
- * podstref. Powstaje zadanie na pierwszą część; dalsze czekają w `legs` i stają się zadaniami,
+ * Kompletacja palety przez aleje (pick and pass): przystanki dzielimy na części według
+ * alej. Powstaje zadanie na pierwszą część; dalsze czekają w `legs` i stają się zadaniami,
  * gdy paleta stanie na P&D (createNextLeg). Miejsce na polu trasy jest zarezerwowane od razu
  * i przechodzi z części na część. Paleta z jedną częścią jedzie od razu na pole.
  */
@@ -220,11 +220,11 @@ export function createPickChain(
   const result = createPickTask(world, orderId, legs[0].picks, fieldSpotId, changes, options);
   if (!result.ok) return result;
   const task = result.task;
-  task.subzone = legs[0].subzone;
+  task.aisle = legs[0].aisle;
   task.fieldSpotId = fieldSpotId;
   if (legs.length > 1) {
     task.legs = legs.slice(1);
-    // Cel tej części (P&D na wejściu do następnej podstrefy) wybieramy przy starcie.
+    // Cel tej części (P&D następnej alei albo pole) wybieramy przy starcie – zależy od kompletatora.
     delete task.toLocationId;
   }
   return result;
@@ -243,7 +243,7 @@ export function createNextLeg(world: WorldState, done: Task, changes: ChangeTrac
     palletId: done.palletId,
     fromLocationId: done.toLocationId,
     picks: next.picks.map((p) => ({ ...p })),
-    subzone: next.subzone,
+    aisle: next.aisle,
     ...(rest.length ? { legs: rest } : {}),
     ...(done.fieldSpotId ? { fieldSpotId: done.fieldSpotId } : {}),
     ...(done.mergeIntoPalletId ? { mergeIntoPalletId: done.mergeIntoPalletId } : {}),

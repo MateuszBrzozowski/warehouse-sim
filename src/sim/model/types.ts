@@ -74,6 +74,8 @@ export interface Location {
   capacity?: number;
   /** Punkt dojazdu dla lokacji spoza gniazd regału (np. naczepa przy doku). */
   access?: { x: number; y: number; heading: number };
+  /** Drugi punkt dojazdu (P&D: z końcówki alei k-1, gdy `access` jest w alei k) – wózek bierze bliższy. */
+  accessAlt?: { x: number; y: number; heading: number };
   reservedByTaskId: Id | null; // zadanie, które tu coś odłoży – nikt inny nie może zająć
   blocked: boolean; // np. uderzony regał
   pickSku?: { skuId: Id; min: number; max: number }; // tylko lokacje kompletacyjne
@@ -342,10 +344,10 @@ export interface Task {
   orderId?: Id;
   /** Kompletacja: przystanki w kolejności ścieżki – skąd i ile kartonów zdjąć. */
   picks?: PickStop[];
-  /** Kompletacja przez podstrefy: podstrefa tej części palety. */
-  subzone?: string;
-  /** Dalsze części palety (następne podstrefy) – po odstawieniu na P&D powstanie zadanie na pierwszą. */
-  legs?: { subzone: string; picks: PickStop[] }[];
+  /** Kompletacja według alej: aleja tej części palety ("A-07"). */
+  aisle?: string;
+  /** Dalsze części palety (następne aleje) – po odstawieniu na P&D powstanie zadanie na pierwszą. */
+  legs?: { aisle: string; picks: PickStop[] }[];
   /** Miejsce na polu trasy, na które ostatecznie pojedzie paleta (zarezerwowane od pierwszej części). */
   fieldSpotId?: Id;
   /**
@@ -534,15 +536,10 @@ export interface Equipment {
   replenishZonesSaved?: string[];
   /** Reach truck i paleciak: rodzaje zadań, które wykonuje (brak = wszystkie). */
   roles?: TaskType[];
-  /** Wózek kompletacyjny: strefa kompletacji (A, B, C); brak = cała hala. */
-  pickZone?: string | null;
-  /**
-   * Kompletacja ręcznie (2.12): wszystkie podstrefy kompletatora, gdy gracz dał mu kilka (B1+B2+B3).
-   * `pickZone` to wtedy pierwsza z nich. Automat daje jedną – to pole jest wtedy puste.
-   */
-  pickZones?: string[];
-  /** Strefę przypiął gracz – automat jej nie zmienia. */
-  pickZoneManual?: boolean;
+  /** Wózek kompletacyjny: aleje kompletacji ("A-07", wms/pickZones.ts); brak = nie kompletuje. */
+  pickAisles?: string[];
+  /** Aleje dał gracz – automat ich nie zmienia. */
+  pickAislesManual?: boolean;
   /** Pracownik na wózku (gdy świat wymaga obsady – WorldState.crewRequired). */
   operatorId?: Id | null;
 }
@@ -576,6 +573,8 @@ export interface RackBay extends Rect {
   accessY: number;
   /** Kierunek wózka w punkcie dostępu, gdy nie w poprzek alei (stanowisko P&D przy czole regału). */
   accessHeading?: number;
+  /** Drugi punkt dostępu (P&D: z końcówki alei k-1) – też węzeł postoju w grafie. */
+  accessAlt?: { x: number; y: number; heading: number };
 }
 
 /** Pas jazdy: odcinek poziomy albo pionowy, po którym mogą jeździć wózki. */
@@ -774,7 +773,7 @@ export interface WorldState {
   traffic?: TrafficState;
   /** Omijanie stojących wózków lewym pasem (przełącznik gracza); brak = włączone. */
   overtaking?: boolean;
-  /** Zmierzone tempo kompletacji w podstrefach: czas rzeczywisty / szacunek (wms/pickForecast.ts). */
+  /** Zmierzone tempo kompletacji w grupach alej (dawne podstrefy): czas rzeczywisty / szacunek (wms/pickForecast.ts). */
   pickPace?: Record<string, number>;
   /** Kolejka do biura wysyłek (systems/paperwork.ts): pierwsza trasa = jej dokumenty robią się teraz. */
   paperworkQueue?: Id[];

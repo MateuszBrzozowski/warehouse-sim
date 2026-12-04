@@ -6,7 +6,7 @@
 
 import type { Equipment, Location, Task } from '../sim/model/types';
 import { formatClock } from '../sim/time';
-import { MAX_PICKERS_PER_SUBZONE, PICK_SUBZONE_IDS, zonesOf } from '../sim/wms/pickZones';
+import { AISLE_PICKER_LIMIT, aislesOf, describeAisles, groupAisles, groupOfAisle, groupsOf, hasGroup, PICK_SUBZONE_IDS } from '../sim/wms/pickZones';
 import { handoverIds } from './handovers';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
@@ -49,13 +49,23 @@ export function PickerTab() {
     if (list) list.push(t);
     else m.set(k, [t]);
   };
-  for (const t of openPicks) if (t.subzone) push(nowBy, t.subzone, t);
-  for (const t of picks) for (const l of new Set((t.legs ?? []).map((x) => x.subzone))) push(comingBy, l, t);
-  const hasWork = (sub: string) => (nowBy.get(sub)?.length ?? 0) > 0;
-  const inZone = (sub: string) => staffed.filter((e) => zonesOf(e).includes(sub));
-  const idle = (e: Equipment) => manual && !!e.operatorId && !!e.pickZone && !e.taskId && !zonesOf(e).some(hasWork);
+  // Grupy alej (dawne podstrefy) – zakładka liczy po nich, aleje kompletatora pokazuje wprost.
+  const groupOfTask = (t: Task) => (t.aisle ? groupOfAisle(t.aisle) : null);
+  const aislesNow = new Set<string>();
+  for (const t of openPicks) {
+    const g = groupOfTask(t);
+    if (g) push(nowBy, g, t);
+    if (t.aisle) aislesNow.add(t.aisle);
+  }
+  for (const t of picks) for (const l of new Set((t.legs ?? []).map((x) => groupOfAisle(x.aisle)))) if (l) push(comingBy, l, t);
+  const inZone = (sub: string) => staffed.filter((e) => groupsOf(e).includes(sub));
+  const idle = (e: Equipment) => manual && !!e.operatorId && aislesOf(e).length > 0 && !e.taskId && !aislesOf(e).some((a) => aislesNow.has(a));
+  // Ilu KP ma daną aleję – limit AISLE_PICKER_LIMIT na aleję.
+  const perAisle = new Map<string, number>();
+  for (const e of staffed) for (const a of aislesOf(e)) perAisle.set(a, (perAisle.get(a) ?? 0) + 1);
+  const groupFull = (e: Equipment, g: string) => groupAisles(g).some((a) => !aislesOf(e).includes(a) && (perAisle.get(a) ?? 0) >= AISLE_PICKER_LIMIT);
 
-  // Stanowiska P&D na wejściu do podstrefy (pierwsza podstrefa strefy i C ich nie mają).
+  // Stanowiska P&D przy alejach grupy.
   const pdIds = handoverIds(world.layout, world.locations);
   const handovers = new Map<string, Location[]>();
   for (const [sub, ids] of pdIds) handovers.set(sub, ids.map((id) => world.locations[id]).filter(Boolean));
@@ -67,21 +77,21 @@ export function PickerTab() {
   const blockedBy = (sub: string): string | null => {
     const mine = nowBy.get(sub) ?? [];
     if (mine.length === 0) return null;
-    const next = mine.map((t) => (t.legs?.length && !t.toLocationId ? t.legs[0].subzone : null));
+    const next = mine.map((t) => (t.legs?.length && !t.toLocationId ? groupOfAisle(t.legs[0].aisle) : null));
     return next.every((n) => n !== null && pdFull(n)) ? next[0] : null;
   };
 
   const jobOf = (e: Equipment): { job: string; now: string } => {
     const t = e.taskId ? taskById.get(e.taskId) : undefined;
     const r = t ? routeOfTask(t) : undefined;
-    const zones = zonesOf(e);
-    const doing = t ? `${t.topUp ? 'dobranie' : 'kompletacja'}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}${t.subzone && !zones.includes(t.subzone) ? ` (dokańcza w ${t.subzone})` : ''}` : null;
+    const aisles = aislesOf(e);
+    const doing = t ? `${t.topUp ? 'dobranie' : 'kompletacja'}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}${t.aisle && !aisles.includes(t.aisle) ? ` (dokańcza w ${t.aisle})` : ''}` : null;
     if (!e.operatorId) return { job: 'bez człowieka', now: doing ?? '' };
-    if (zones.length === 0) return { job: doing ? 'bez podstrefy – dokańcza paletę' : 'wolny – czeka na polecenie', now: doing ?? '' };
-    const job = `${zones.length > 1 ? 'podstrefy' : 'podstrefa'} ${zones.join(', ')}`;
+    if (aisles.length === 0) return { job: doing ? 'bez alej – dokańcza paletę' : 'wolny – czeka na polecenie', now: doing ?? '' };
+    const job = `${aisles.length > 1 ? 'aleje' : 'aleja'} ${describeAisles(aisles)}`;
     if (doing) return { job, now: doing };
-    if (idle(e)) return { job, now: `brak pracy w ${zones.join(', ')} – przerzuć go` };
-    const jam = zones.map(blockedBy).find((j) => !!j);
+    if (idle(e)) return { job, now: `brak pracy w ${describeAisles(aisles)} – przerzuć go` };
+    const jam = groupsOf(e).map(blockedBy).find((j) => !!j);
     if (jam) return { job, now: `czeka: P&D przed ${jam} pełne – daj KP do ${jam}` };
     return { job, now: 'jedzie po następną paletę' };
   };
@@ -94,8 +104,8 @@ export function PickerTab() {
     <div className="yard-tab reach-tab picker-tab">
       {!manual && <p className="hint">Podstrefy rozdziela automat (debug) – przyciski działają jak przypięcie.</p>}
 
-      <p className={`summary-line one-line${forecast.needed > staffed.filter((e) => e.pickZone).length ? ' warning-text' : ''}`}>
-        Kompletuje: {staffed.filter((e) => e.pickZone).length} z {staffed.length} KP na zmianie · potrzeba {forecast.needed} KP
+      <p className={`summary-line one-line${forecast.needed > staffed.filter((e) => aislesOf(e).length > 0).length ? ' warning-text' : ''}`}>
+        Kompletuje: {staffed.filter((e) => aislesOf(e).length > 0).length} z {staffed.length} KP na zmianie · potrzeba {forecast.needed} KP
         {lostRoutes > 0 && <span className="warning-text"> · {lostRoutes} {lostRoutes === 1 ? 'trasa nie zdąży' : 'tras nie zdąży'} nawet z kompletem</span>}
         {forecast.finishAt !== null && <> · puszczone trasy skończą ok. {hhmm(forecast.finishAt)}</>}
       </p>
@@ -181,7 +191,7 @@ export function PickerTab() {
           const { job, now } = jobOf(e);
           const flash = idle(e);
           return (
-            <li key={e.id} className={`repl-item${flash ? ' repl-wave needs-action' : e.pickZone && e.operatorId ? ' repl-field' : ''}`}>
+            <li key={e.id} className={`repl-item${flash ? ' repl-wave needs-action' : aislesOf(e).length > 0 && e.operatorId ? ' repl-field' : ''}`}>
               <div className="row one-line">
                 <button type="button" className="link" onClick={() => followVehicle(e.id)}>
                   <strong>{e.id}</strong>
@@ -194,8 +204,8 @@ export function PickerTab() {
               <div className="assign">
                 <span>Podstrefa:</span>
                 {PICK_SUBZONE_IDS.map((z) => {
-                  const on = zonesOf(e).includes(z);
-                  const full = !on && inZone(z).length >= MAX_PICKERS_PER_SUBZONE;
+                  const on = hasGroup(e, z);
+                  const full = !on && groupFull(e, z);
                   // Klik przełącza (2.12): KP może mieć kilka podstref – paletę przez nie wiezie dalej bez P&D.
                   return (
                     <button
@@ -205,7 +215,7 @@ export function PickerTab() {
                       disabled={full || !e.operatorId}
                       title={
                         full
-                          ? `W ${z} jest już ${MAX_PICKERS_PER_SUBZONE} KP`
+                          ? `W którejś alei ${z} jest już ${AISLE_PICKER_LIMIT} KP`
                           : on
                             ? `Pracuje w ${z} – kliknij, żeby zabrać mu tę podstrefę`
                             : `Dodaj ${z} – może mieć kilka podstref; paletę, która przez nie przechodzi, wiezie dalej bez odstawiania na P&D`
@@ -213,12 +223,12 @@ export function PickerTab() {
                       onClick={() => setPickZone(e.id, z)}
                     >
                       {z}
-                      <small> {inZone(z).length}/{MAX_PICKERS_PER_SUBZONE}</small>
+                      <small> {inZone(z).length}</small>
                     </button>
                   );
                 })}
                 {/* „Odwołaj” stoi zawsze (wyszarzony bez podstref) – rząd ma stałą szerokość. */}
-                <button type="button" disabled={!e.pickZone} onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich podstref: dokończy bieżącą część palety i zjedzie na postój">
+                <button type="button" disabled={aislesOf(e).length === 0} onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich podstref: dokończy bieżącą część palety i zjedzie na postój">
                   Odwołaj
                 </button>
               </div>
@@ -233,12 +243,12 @@ export function PickerTab() {
         {topUps.slice(0, TOP_UPS_SHOWN).map((t) => {
           const r = routeOfTask(t);
           const cartons = (t.picks ?? []).reduce((s, p) => s + p.cartons, 0);
-          const nobody = manual && !!t.subzone && inZone(t.subzone).length === 0;
+          const nobody = manual && !!t.aisle && !perAisle.get(t.aisle);
           return (
             <li key={t.id} className={`repl-item repl-urgent${nobody ? ' needs-action' : ''}`}>
               <div className="row">
                 <span className="repl-kind">dobranie</span>
-                <strong>{t.subzone}</strong>
+                <strong>{t.aisle}</strong>
                 <span>{cartons} kart.</span>
                 {r && (
                   <span className={r.cutoff < snapshot.time ? 'warning-text' : 'muted'}>
@@ -246,7 +256,7 @@ export function PickerTab() {
                   </span>
                 )}
               </div>
-              {nobody && <div className="row warning-text">nikt nie kompletuje w {t.subzone} – daj tam KP</div>}
+              {nobody && <div className="row warning-text">nikt nie kompletuje w {t.aisle} – daj tam KP</div>}
             </li>
           );
         })}

@@ -143,16 +143,15 @@ function comeIn(w: Worker, shiftStart: number, now: number): void {
 
 /**
  * Przekazanie wózka przy końcu zmiany: wózek zjeżdża na postój bez przydziału. Następna osoba
- * nie dostaje „z automatu” podstrefy kompletacji ani stref uzupełniania i rozlokowania – zadania
+ * nie dostaje „z automatu” alej kompletacji ani stref uzupełniania i rozlokowania – zadania
  * daje jej gracz (kierownik nowej zmiany). Praca w WMS (kolejki, trasy, dostawy) czeka.
  */
 function handOverStation(world: WorldState, w: Worker): void {
   const eq = w.equipmentId ? world.equipment[w.equipmentId] : undefined;
   if (!eq) return;
   if (eq.type === 'orderPicker') {
-    eq.pickZone = null;
-    delete eq.pickZones;
-    eq.pickZoneManual = false;
+    delete eq.pickAisles;
+    eq.pickAislesManual = false;
   }
   if (eq.type === 'reachTruck') {
     eq.replenishing = false;

@@ -37,7 +37,12 @@ interface Label {
   wx: number;
   wy: number;
   minScale: number;
+  /** Podpis podstrefy – chowany razem z ramkami. */
+  subzone?: boolean;
 }
+
+/** Ramki i podpisy podstref: fiolet – nie myli się z kolorami stref, szarymi drogami ani zielenią odcinków. */
+const SUBZONE_LINE_COLOR = '#7c4dff';
 
 export interface HallRendererOptions {
   onBayClick: (bayId: Id | null) => void;
@@ -178,6 +183,7 @@ export class HallRenderer {
   private readonly cellLayer = new Graphics();
   private readonly laneLines = new Graphics();
   private showCells = false;
+  private showSubzones = true;
   private cellNet: CellNet | null = null;
   private trafficView: TrafficView | null = null;
   private readonly yardFloor = new Graphics();
@@ -323,6 +329,13 @@ export class HallRenderer {
   /** Trasy wózków (to, co zostało do przejechania): widoczne / ukryte. */
   setShowRoutes(show: boolean): void {
     this.routes.visible = show;
+  }
+
+  /** Ramki i podpisy podstref (grup alej) kompletacji: widoczne / ukryte. */
+  setShowSubzones(show: boolean): void {
+    this.showSubzones = show;
+    this.subzoneLines.visible = show;
+    this.applyCamera();
   }
 
   /** Podgląd odcinków ruchu: włączony / wyłączony. */
@@ -774,7 +787,7 @@ export class HallRenderer {
       const color = p.zones[b.zone] ?? p.muted;
       // Bufor i pola odkładcze na podłodze zawsze pokazują zajętość: puste miejsca są ledwo widoczne.
       // Stanowiska P&D (przekazanie palet między podstrefami) – też według zajętości, ale wyraźniej.
-      const handover = b.zone === 'PA' || b.zone === 'PB';
+      const handover = isHandoverZone(b.zone);
       const byFill = this.colorMode === 'fill' || b.zone === INBOUND_ZONE || b.zone === OUTBOUND_ZONE || b.zone === OUTBOUND_BUFFER_ZONE || handover;
       const alpha = byFill ? (handover ? 0.35 : 0.12) + (handover ? 0.65 : 0.88) * (this.bayFill[b.id] ?? 0) : 1;
       this.bays.rect(b.x + 0.06, b.y, b.w - 0.12, b.h).fill({ color, alpha });
@@ -890,7 +903,7 @@ export class HallRenderer {
       line(r.x + r.w, r.y + r.h, r.x, r.y + r.h);
       line(r.x, r.y + r.h, r.x, r.y);
     }
-    g.stroke({ width: 0.22, color: this.palette.text, alpha: 0.28 });
+    g.stroke({ width: 0.3, color: SUBZONE_LINE_COLOR, alpha: 0.85 });
   }
 
   private buildLabels(): void {
@@ -940,7 +953,10 @@ export class HallRenderer {
       add(label, a.x + 2.5, a.y, AISLE_LABEL_MIN_SCALE, 11, this.palette.muted);
     }
     // Podstrefy kompletacji: nazwa na lewo od ramki, na wysokości jej środka (klik – kto tam pracuje).
-    for (const r of this.subzoneRects()) add(r.id, r.x - 2, r.y + r.h / 2, 0, 12, this.palette.muted, true);
+    for (const r of this.subzoneRects()) {
+      add(r.id, r.x - 2, r.y + r.h / 2, 0, 12, SUBZONE_LINE_COLOR, true);
+      this.labels[this.labels.length - 1].subzone = true;
+    }
     this.dockLabels.clear();
     for (const d of this.layout.docks) {
       const t = add(String(d.number), d.x + d.w / 2, d.y + d.h / 2, DOCK_LABEL_MIN_SCALE, 10, '#ffffff', true);
@@ -962,7 +978,7 @@ export class HallRenderer {
     this.world.position.set(c.x, c.y);
     this.world.scale.set(c.scale);
     for (const l of this.labels) {
-      const visible = c.scale >= l.minScale;
+      const visible = c.scale >= l.minScale && (!l.subzone || this.showSubzones);
       l.text.visible = visible;
       if (visible) {
         const s = c.worldToScreen(l.wx, l.wy);
@@ -1233,7 +1249,7 @@ export class HallRenderer {
           else {
             // Gniazdo ma pierwszeństwo; poza gniazdem (alejka, podpis) – podstrefa kompletacji.
             const bay = this.bayAt(p.x, p.y);
-            const sub = bay ? null : this.subzoneAt(p.x, p.y);
+            const sub = bay || !this.showSubzones ? null : this.subzoneAt(p.x, p.y);
             if (sub && this.options.onSubzoneClick) this.options.onSubzoneClick(sub);
             else this.options.onBayClick(bay?.id ?? null);
           }
@@ -1296,7 +1312,7 @@ export class HallRenderer {
   }
 }
 
-/** Strefa adresowa stanowisk P&D (PA, PB). */
+/** Strefa adresowa stanowisk P&D (PA, PB, PC). */
 function isHandoverZone(zone: string): boolean {
-  return zone === 'PA' || zone === 'PB';
+  return zone === 'PA' || zone === 'PB' || zone === 'PC';
 }

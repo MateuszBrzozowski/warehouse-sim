@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Equipment, Location, Pallet, Sku, Task, TaskType, Worker } from '../sim/model/types';
 import { noPutaway, noReplenish, rolesFor } from '../sim/wms/roles';
-import { PICK_SUBZONE_IDS, zonesOf } from '../sim/wms/pickZones';
+import { aislesOf, describeAisles, hasGroup, PICK_SUBZONE_IDS } from '../sim/wms/pickZones';
 import { motionEnd, sampleMotion } from '../sim/movement/motion';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
@@ -202,7 +202,7 @@ export function VehicleCard() {
                 <span className={`dot is-${crew && !v.operatorId ? 'off' : d.activity}`} />
                 <span className="id">
                   {v.id}
-                  {v.type === 'orderPicker' && v.pickZone && <span className="zone" title={`Podstrefa kompletacji ${zonesOf(v).join(', ')}${v.pickZoneManual ? ' (przypięta)' : ' (automat)'}`}>{zonesOf(v).join('+')}</span>}
+                  {v.type === 'orderPicker' && aislesOf(v).length > 0 && <span className="zone" title={`Aleje kompletacji ${describeAisles(aislesOf(v))}${v.pickAislesManual ? ' (od gracza)' : ' (automat)'}`}>{describeAisles(aislesOf(v))}</span>}
                 </span>
                 <span className="state" title={full}>
                   {d.text}
@@ -241,14 +241,14 @@ export function VehicleCard() {
           )}
           <p className="muted hint">Klik w wózek: kamera jedzie za nim. Dwuklik na liście: cała hala i cała trasa wózka.</p>
           {selected.type === 'orderPicker' && (
-            <div className="roles" title="Podstrefa kompletacji: kompletator zbiera tylko w jej alejach (A1 = aleje A-01–05 itd.), najwyżej 3 w podstrefie. Paletę z poprzedniej podstrefy bierze ze stanowiska P&D. Automat przenosi wolnych kompletatorów tam, gdzie czeka więcej pracy.">
-              <span className="muted">Podstrefa:</span>
+            <div className="roles" title="Aleje kompletacji: kompletator zbiera tylko w swoich alejach (A1 = aleje A-01–05 itd.), najwyżej 3 KP na aleję. Paletę od innego kompletatora bierze ze stanowiska P&D. Automat układa bloki sąsiednich alej według pracy.">
+              <span className="muted">Aleje:</span>
               <div className="segmented">
-                <button type="button" className={!selected.pickZoneManual ? 'is-active' : undefined} onClick={() => setPickZone(selected.id, null)}>
-                  automat{!selected.pickZoneManual && selected.pickZone ? ` (${selected.pickZone})` : ''}
+                <button type="button" className={!selected.pickAislesManual ? 'is-active' : undefined} onClick={() => setPickZone(selected.id, null)}>
+                  automat{!selected.pickAislesManual && aislesOf(selected).length ? ` (${describeAisles(aislesOf(selected))})` : ''}
                 </button>
                 {PICK_SUBZONE_IDS.map((z) => (
-                  <button key={z} type="button" className={selected.pickZoneManual && zonesOf(selected).includes(z) ? 'is-active' : undefined} onClick={() => setPickZone(selected.id, z)}>
+                  <button key={z} type="button" className={selected.pickAislesManual && hasGroup(selected, z) ? 'is-active' : undefined} onClick={() => setPickZone(selected.id, z)}>
                     {z}
                   </button>
                 ))}
@@ -332,12 +332,12 @@ function TaskInfo({
         <>
           <p>
             Zamówienie {task.orderId}
-            {task.subzone && <> · podstrefa {task.subzone}</>} · przystanki {stopsDone}/{picks.length}
+            {task.aisle && <> · aleja {task.aisle}</>} · przystanki {stopsDone}/{picks.length}
           </p>
           {task.fromLocationId && <p>Paletę bierze z: {place(task.fromLocationId)}</p>}
           {next && <p>Następny przystanek: {place(next.locationId)}</p>}
           <p>Odstawi na: {task.toLocationId ? place(task.toLocationId) : <span className="muted">P&D – wybierze przy starcie</span>}</p>
-          {task.legs && task.legs.length > 0 && <p className="muted">Dalej paleta jedzie przez: {task.legs.map((l) => l.subzone).join(' → ')} i na pole</p>}
+          {task.legs && task.legs.length > 0 && <p className="muted">Dalej paleta jedzie przez: {task.legs.map((l) => l.aisle).join(' → ')} i na pole</p>}
         </>
       ) : (
         <>

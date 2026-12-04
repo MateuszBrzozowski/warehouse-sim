@@ -53,7 +53,7 @@ class MinHeap {
 export const AISLE_ROUTE_PENALTY = 2.5;
 
 /**
- * Pasy jednotorowe (pole odkładcze, bufor WB, pas przy doku PZ; bez zatoczek P&D): krawędź → pas (id toru o mniejszym
+ * Pasy jednotorowe (pole odkładcze, bufor WB, pas przy doku PZ; bez zatoczek P&D i końcówek alej przy P&D – te są zwykłym przejazdem alei): krawędź → pas (id toru o mniejszym
  * numerze z pary bliźniaków) i węzły leżące wewnątrz pasu (poza wylotami na inne drogi).
  */
 interface SingleLanes {
@@ -70,7 +70,7 @@ function singleLanes(graph: Graph): SingleLanes {
   for (const t of graph.tracks) {
     // Zatoczki P&D mają własne zasady (grupa wjazd–praca–wyjazd, claims.ts), a miejsce palety leży
     // na węźle styku z aleją – reguła „dojazd, nie przejazd” odcinała do nich dojazd z bliższego toru.
-    if (t.twin === undefined || t.bay) continue;
+    if (t.twin === undefined || t.bay || t.aisleEnd) continue;
     const lane = Math.min(t.id, t.twin);
     for (let i = 1; i < t.nodes.length; i++) s.edgeLane.set(`${t.nodes[i - 1]}:${t.nodes[i]}`, lane);
     for (const n of t.nodes) if (graph.adjacency[n].every((e) => e.single)) s.inside.set(n, lane);
@@ -83,7 +83,17 @@ function singleLanes(graph: Graph): SingleLanes {
  * Najszybsza trasa jako lista id węzłów (z początkiem i końcem) albo null, gdy nie ma dojazdu.
  * `avoid(a, b)` = krawędź a → b wyłączona (objazd zajętego odcinka).
  */
-export function findPath(graph: Graph, from: number, to: number, avoid?: (a: number, b: number) => boolean): number[] | null {
+export interface PathOptions {
+  /**
+   * Kompletujący (4.12, zasada użytkownika): cudze aleje bez kary – plan jedzie najkrótszą drogą
+   * także przez nie, a przed wlotem kierowca sprawdza, czy aleja jest pusta (systems/shortcut.ts).
+   * Koszt to metry, nie sekundy: z B-15 do B-17 przez B-16, choć dołem aleją główną byłoby
+   * o kilka sekund szybciej – kierowca jedzie w stronę celu.
+   */
+  throughAisles?: boolean;
+}
+
+export function findPath(graph: Graph, from: number, to: number, avoid?: (a: number, b: number) => boolean, opts?: PathOptions): number[] | null {
   if (from === to) return [from];
   // Pas jednotorowy to dojazd do miejsca w nim, nie przejazd (3.12, bufor wysyłkowy z dwoma
   // wylotami): wózek wjeżdża w pas, gdy w nim zaczyna albo kończy trasę. Inaczej dwa wózki
@@ -92,7 +102,7 @@ export function findPath(graph: Graph, from: number, to: number, avoid?: (a: num
   const lanes = singleLanes(graph);
   const ownLanes = new Set([lanes.inside.get(from), lanes.inside.get(to)].filter((l) => l !== undefined));
   const own = new Set([...graph.adjacency[from], ...graph.adjacency[to]].map((e) => e.aisleKey).filter(Boolean));
-  const penalty = (key: string | undefined) => (key && !own.has(key) ? AISLE_ROUTE_PENALTY : 1);
+  const penalty = (key: string | undefined) => (key && !opts?.throughAisles && !own.has(key) ? AISLE_ROUTE_PENALTY : 1);
   const target = graph.nodes[to];
   const h = (id: number) => {
     const n = graph.nodes[id];
@@ -124,7 +134,8 @@ export function findPath(graph: Graph, from: number, to: number, avoid?: (a: num
       if (closed.has(edge.to)) continue;
       if (avoid?.(current, edge.to)) continue;
       if (edge.single && lanes.edgeLane.has(`${current}:${edge.to}`) && !ownLanes.has(lanes.edgeLane.get(`${current}:${edge.to}`)!)) continue;
-      const next = base + (edge.length / edge.speedMps) * penalty(edge.aisleKey);
+      // Kompletujący liczy metry (kierowca jedzie w stronę celu, nie liczy prędkości pasów).
+      const next = base + (opts?.throughAisles ? edge.length / graph.maxSpeedMps : (edge.length / edge.speedMps) * penalty(edge.aisleKey));
       if (next < (cost.get(edge.to) ?? Infinity)) {
         cost.set(edge.to, next);
         cameFrom.set(edge.to, current);

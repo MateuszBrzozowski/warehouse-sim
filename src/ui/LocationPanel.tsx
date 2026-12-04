@@ -358,7 +358,7 @@ function BayGrid({ bay, selectedId }: { bay: RackBay; selectedId: string | null 
                 const leg = loc.type === 'handover' && pallet ? nextLegOf.get(pallet.id) : undefined;
                 const state = leg
                   ? leg.status === 'open'
-                    ? `czeka na ${leg.subzone}`
+                    ? `czeka na ${leg.aisle}`
                     : `bierze ${leg.assignedTo}`
                   : loc.reservedByTaskId
                   ? 'rezerw.'

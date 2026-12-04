@@ -1,30 +1,26 @@
-// Skrót przez pustą aleję (zygzak kompletującego).
+// Przejazd przez cudzą aleję (zygzak kompletującego) – zasady użytkownika z 4.12.2026.
 //
-// Plan trasy omija cudze wąskie aleje (kara w A*), bo przelot przez aleję, w której ktoś
-// pracuje, robi korek. Ale kompletujący, który wyjeżdża z alei 15 i ma coś w 17, nie
-// objeżdża całej strefy, jeśli aleja 16 jest pusta – po prostu nią przejeżdża.
+// Kompletujący planuje najkrótszą drogę tak, jakby wszystkie aleje były wolne
+// (astar.ts, `throughAisles`): z B-08 do B-10 jedzie od razu w dół, w stronę celu, i przez
+// B-09 (ten sam kierunek co B-10 – wlot po tej samej stronie). Nie objeżdża strefy górą.
 //
-// Zasada: decyzja zapada na alei głównej, tuż przed wlotem alei (wtedy, gdy kierowca ją
-// widzi). Aleja jest pusta, gdy nikt w niej nie stoi, nie trzyma jej odcinków i nie czeka
-// na wjazd. Jeśli przez nią jest wyraźnie bliżej niż według planu – jedzie nią całą do
-// wylotu i dalej do celu. Liczymy metry, nie sekundy: w alei jedzie się wolniej, więc
-// czasowo wychodzi mniej więcej na to samo, ale kierowca nie objeżdża całej strefy.
+// Decyzja zapada na alei głównej tuż przed wlotem alei, przez którą plan prowadzi tylko
+// przejazdem (wtedy, gdy kierowca ją widzi). Aleja jest pusta, gdy nikt w niej nie stoi, nie
+// trzyma jej odcinków i nie czeka na wjazd – wtedy wjeżdża. Zajęta – liczy drogę od tego
+// miejsca na nowo, bez zajętych alej. Jest już dalej w stronę celu, więc jedzie dalej w tę
+// stronę i sprawdza następny wlot (B-11, B-13…); gdy wszystkie są zajęte, objeżdża strefę.
 // Reszta planu (przystanki, praca) zostaje, tylko przesunięta w czasie.
 
 import type { Equipment, MotionPhase, WorldState } from '../model/types';
 import { aisleAt } from '../pathing/aisles';
 import { findPath } from '../pathing/astar';
-import { aisleExitPath, nodeAtPoint, type Graph } from '../pathing/graph';
+import { nodeAtPoint, type Graph } from '../pathing/graph';
 import { buildDrive, shiftPhase } from '../movement/motion';
 import { specFor } from '../movement/equipment';
 import type { CellId, CellNet } from '../traffic/cells';
 import { COMMIT_S, LOOKAHEAD_S } from '../traffic/traffic';
 import { inOvertake } from './overtake';
 
-/** Wlot alei widać z alei głównej z tej odległości (m, po torze). */
-const MOUTH_REACH_M = 5;
-/** Skrót musi być krótszy co najmniej o tyle metrów – inaczej jedziemy jak w planie. */
-const MIN_GAIN_M = 10;
 /** Okno decyzji: wloty, do których wózek dojedzie w ciągu tylu sekund od chwili, której plan już nie zmienimy. */
 const WINDOW_S = 2;
 
@@ -45,80 +41,42 @@ function aisleCells(net: CellNet): Map<string, CellId[]> {
   return map;
 }
 
-/** Aleja pusta dla wózka `self`: nikt inny w niej nie stoi, nie trzyma jej odcinków ani nie czeka na wjazd. */
-function aisleEmpty(world: WorldState, net: CellNet, key: string, self: string): boolean {
-  const cells = aisleCells(net).get(key) ?? [];
+/** Aleje zajęte dla wózka `self`: ktoś inny w niej stoi, trzyma jej odcinki albo czeka na wjazd. */
+export function busyAisles(world: WorldState, net: CellNet, self: string): Set<string> {
+  const busy = new Set<string>();
   const st = world.traffic;
   if (st) {
-    for (const c of cells) {
-      const h = st.holder[c];
-      if (h !== undefined && h !== self) return false;
+    const keyOf = new Map<CellId, string>();
+    for (const [key, cells] of aisleCells(net)) for (const c of cells) keyOf.set(c, key);
+    for (const [c, h] of Object.entries(st.holder)) {
+      const key = keyOf.get(c);
+      if (key && h !== self) busy.add(key);
     }
-    const set = new Set(cells);
     for (const [id, r] of Object.entries(st.requests)) {
-      if (id !== self && r.cells.some((c) => set.has(c))) return false;
+      if (id === self) continue;
+      for (const c of r.cells) {
+        const key = keyOf.get(c);
+        if (key) busy.add(key);
+      }
     }
   }
   for (const eq of Object.values(world.equipment)) {
-    if (eq.id !== self && aisleAt(world.layout, eq.x, eq.y)?.key === key) return false;
+    if (eq.id === self) continue;
+    const key = aisleAt(world.layout, eq.x, eq.y)?.key;
+    if (key) busy.add(key);
   }
-  return true;
+  return busy;
 }
 
-/**
- * Wloty alei tuż przed węzłem (w zasięgu MOUTH_REACH_M po torach): aleja → droga od węzła
- * do pierwszego węzła w jej środku.
- */
-function mouthsNear(graph: Graph, from: number): Map<string, number[]> {
-  const found = new Map<string, number[]>();
-  const dist = new Map<number, number>([[from, 0]]);
-  const prev = new Map<number, number>();
-  const open = [from];
-  const pathTo = (n: number) => {
-    const out = [n];
-    while (out[0] !== from) out.unshift(prev.get(out[0])!);
-    return out;
-  };
-  while (open.length) {
-    const n = open.shift()!;
-    const d = dist.get(n)!;
-    for (const e of graph.adjacency[n]) {
-      if (e.aisleKey) {
-        if (!found.has(e.aisleKey)) found.set(e.aisleKey, [...pathTo(n), e.to]);
-        continue;
-      }
-      const nd = d + e.length;
-      if (nd > MOUTH_REACH_M || nd >= (dist.get(e.to) ?? Infinity)) continue;
-      dist.set(e.to, nd);
-      prev.set(e.to, n);
-      open.push(e.to);
-    }
-  }
-  return found;
-}
+const edgeKey = (graph: Graph, a: number, b: number) => graph.adjacency[a]?.find((e) => e.to === b)?.aisleKey;
 
-function pathLength(graph: Graph, path: number[]): number {
-  let s = 0;
-  for (let i = 1; i < path.length; i++) s += Math.hypot(graph.nodes[path[i]].x - graph.nodes[path[i - 1]].x, graph.nodes[path[i]].y - graph.nodes[path[i - 1]].y);
-  return s;
-}
-
-/** Trasa przez aleję: wjazd, cała aleja do wylotu, dalej najszybciej do celu. */
-function throughAisle(graph: Graph, entry: number[], dest: number): number[] | null {
-  const inside = entry[entry.length - 1];
-  const exit = aisleExitPath(graph, inside);
-  if (!exit) return null;
-  const onward = findPath(graph, exit[exit.length - 1], dest);
-  if (!onward) return null;
-  return [...entry, ...exit.slice(1), ...onward.slice(1)];
-}
-
-/** Spróbuj skrótu dla jednego wózka. Zwraca true, gdy plan się zmienił. */
-function tryShortcut(world: WorldState, graph: Graph, net: CellNet, eq: Equipment): boolean {
+/** Sprawdź wloty alei przejazdowych przed wózkiem. Zwraca true, gdy plan się zmienił. */
+function checkMouths(world: WorldState, graph: Graph, net: CellNet, eq: Equipment): boolean {
   const phases = eq.motion?.phases;
   if (!phases) return false;
   const lo = world.time + COMMIT_S + LOOKAHEAD_S;
   const hi = lo + WINDOW_S;
+  let busy: Set<string> | null = null;
   for (let k = eq.motionIndex; k < phases.length; k++) {
     const p = phases[k];
     if (p.start > hi) break;
@@ -131,48 +89,31 @@ function tryShortcut(world: WorldState, graph: Graph, net: CellNet, eq: Equipmen
     if (dest === undefined) continue;
     const destAisle = aisleAt(world.layout, last!.x, last!.y)?.key;
 
-    for (let i = 0; i < p.points.length; i++) {
+    for (let i = 0; i + 1 < p.points.length; i++) {
       const q = p.points[i];
       if (q.t < lo || q.t > hi) continue;
-      // Ten sam punkt jeszcze raz (obrót na zakręcie) – liczy się pierwszy dojazd.
-      if (i > 0 && Math.hypot(q.x - p.points[i - 1].x, q.y - p.points[i - 1].y) < 1e-6) continue;
       const node = nodeAtPoint(graph, q.x, q.y);
-      if (node === undefined || node === dest) continue;
-      // Tylko na alei głównej: dojazd do q nie może być odcinkiem wąskiej alei.
-      const from = i > 0 ? nodeAtPoint(graph, p.points[i - 1].x, p.points[i - 1].y) : undefined;
-      const inAisle = from !== undefined ? !!graph.adjacency[from].find((x) => x.to === node)?.aisleKey : !!aisleAt(world.layout, q.x, q.y);
-      if (inAisle) continue;
+      const next = nodeAtPoint(graph, p.points[i + 1].x, p.points[i + 1].y);
+      if (node === undefined || next === undefined || node === next) continue;
+      // Wlot: z drogi bez alei na odcinek alei, która nie jest celem tej jazdy.
+      const key = edgeKey(graph, node, next);
+      if (!key || key === destAisle) continue;
+      // Poprzedni punkt (pomijając obrót w miejscu): już w tej alei – to nie wlot, tylko jazda nią.
+      let back = i - 1;
+      while (back >= 0 && Math.hypot(p.points[back].x - q.x, p.points[back].y - q.y) < 1e-6) back--;
+      const prev = back >= 0 ? nodeAtPoint(graph, p.points[back].x, p.points[back].y) : undefined;
+      if (prev !== undefined && edgeKey(graph, prev, node) === key) continue;
+      if (prev === undefined && aisleAt(world.layout, q.x, q.y)?.key === key) continue;
 
-      // Droga według planu od q do celu.
-      let planned = 0;
-      let at = q;
-      for (let j = k; j <= e; j++) {
-        for (const r of phases[j].points ?? []) {
-          if (r.t <= q.t && j === k) continue;
-          planned += Math.hypot(r.x - at.x, r.y - at.y);
-          at = r;
-        }
-      }
-
-      let best: number[] | null = null;
-      let bestLen = planned - MIN_GAIN_M;
-      for (const [key, entry] of mouthsNear(graph, node)) {
-        if (key === destAisle || !aisleEmpty(world, net, key, eq.id)) continue;
-        const path = throughAisle(graph, entry, dest);
-        if (!path) continue;
-        const len = pathLength(graph, path);
-        if (len < bestLen) {
-          best = path;
-          bestLen = len;
-        }
-      }
-      if (!best) continue;
-
-      let prev = i - 1;
-      while (prev >= 0 && Math.hypot(p.points[prev].x - q.x, p.points[prev].y - q.y) < 1e-6) prev--;
-      const heading = prev >= 0 ? Math.atan2(q.y - p.points[prev].y, q.x - p.points[prev].x) : p.heading;
-      const nd = buildDrive(graph, best, q.t, p.loaded, p.forkTo, undefined, specFor(eq.type), heading);
-      if (!nd) continue;
+      busy ??= busyAisles(world, net, eq.id);
+      if (!busy.has(key)) return false; // pusta – wjeżdża, jak w planie
+      // Zajęta: droga od nowa, bez zajętych alej (poza aleją celu).
+      const blocked = new Set([...busy].filter((b) => b !== destAisle));
+      const path = findPath(graph, node, dest, (a, b) => blocked.has(edgeKey(graph, a, b) ?? ''), { throughAisles: true });
+      if (!path) return false; // inaczej się nie da – czeka na wjazd
+      const heading = back >= 0 ? Math.atan2(q.y - p.points[back].y, q.x - p.points[back].x) : p.heading;
+      const nd = buildDrive(graph, path, q.t, p.loaded, p.forkTo, undefined, specFor(eq.type), heading);
+      if (!nd) return false;
       nd.event = phases[e].event;
       nd.locationId = phases[e].locationId;
       const head: MotionPhase[] = phases.slice(0, k);
@@ -185,10 +126,10 @@ function tryShortcut(world: WorldState, graph: Graph, net: CellNet, eq: Equipmen
   return false;
 }
 
-/** Krok: kompletujący przed wlotem pustej alei sprawdzają, czy nie skrócić nią drogi. */
+/** Krok: kompletujący przed wlotem alei przejazdowej sprawdzają, czy jest pusta; zajęta – inna droga. */
 export function tryAisleShortcuts(world: WorldState, graph: Graph, net: CellNet, fleet: Equipment[]): void {
   for (const eq of fleet) {
     if (eq.type !== 'orderPicker' || !eq.motion || inOvertake(eq, world.time)) continue;
-    tryShortcut(world, graph, net, eq);
+    checkMouths(world, graph, net, eq);
   }
 }

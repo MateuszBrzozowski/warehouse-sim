@@ -78,10 +78,10 @@ describe('prognoza kompletacji', () => {
     expect(f.finishAt).toBeNull();
   });
 
-  it('tempo podstrefy: pomiar wygładzony, pojedynczy skrajny wynik przycięty', () => {
+  it('tempo grupy alej: pomiar wygładzony, pojedynczy skrajny wynik przycięty', () => {
     const { world } = setupOutbound();
     expect(paceOf(world, 'A1')).toBe(1.3); // zanim cokolwiek zmierzymy
-    const task = { type: 'pick', subzone: 'A1', startedAt: world.time - 200, estimateS: 100 } as Task;
+    const task = { type: 'pick', aisle: 'A-02', startedAt: world.time - 200, estimateS: 100 } as Task;
     recordPickPace(world, task);
     expect(paceOf(world, 'A1')).toBeCloseTo(2);
     recordPickPace(world, { ...task, startedAt: world.time - 10_000 });

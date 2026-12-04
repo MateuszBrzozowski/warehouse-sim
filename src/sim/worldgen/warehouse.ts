@@ -1,7 +1,7 @@
 // Generator hali: z konfiguracji robi gniazda regałów, lokacje, doki, strefy i pasy jazdy.
 // Czysta funkcja bez losowości – ta sama konfiguracja daje zawsze ten sam układ.
 
-import { handoverZone, PICK_SUBZONES } from '../wms/pickZones';
+import { handoverZone } from '../wms/pickZones';
 import type { Dock, DriveLane, Id, Layout, Location, RackBay, YardLayout } from '../model/types';
 import { columnNumber, formatAddress, formatBayId } from './address';
 import { aislePitch, type DockLaneConfig, type RackBlockConfig, type WarehouseConfig } from './config';
@@ -18,7 +18,7 @@ export function generateWarehouse(config: WarehouseConfig): GeneratedWarehouse {
 
   for (const block of config.blocks) {
     generateBlock(config, block, bays, locations, lanes);
-    generateHandovers(config, block, bays, locations, lanes);
+    generateHandovers(config, block, bays, locations);
   }
   const docks = generateDocks(config);
   for (const dock of docks) {
@@ -70,17 +70,19 @@ function generateBlock(
     const top = block.y + a * pitch;
     const aisleCenterY = top + c.rackDepth + c.aisleWidth / 2;
     const aisleKey = `${block.zone}-${String(aisle).padStart(2, '0')}`;
-    lanes.push({
-      id: `aisle-${aisleKey}`,
-      kind: 'aisle',
-      x1: block.laneX1,
-      y1: aisleCenterY,
-      x2: block.laneX2,
-      y2: aisleCenterY,
-      aisleKey,
-      // Aleje robocze są jednokierunkowe: nieparzyste w prawo, parzyste w lewo (wężyk kompletacji).
-      oneWay: aisle % 2 === 1 ? 1 : -1,
-    });
+    // Aleje robocze są jednokierunkowe: nieparzyste w prawo, parzyste w lewo (wężyk kompletacji).
+    const oneWay = aisle % 2 === 1 ? 1 : -1;
+    const rackX1 = block.x;
+    const rackX2 = block.x + block.baysPerSide * c.bayWidth;
+    // Końcówki alei (pas między aleją główną a regałami): przy P&D jeden tor w obie strony
+    // (blok na jeden wózek), inaczej zwykły jednokierunkowy kawałek alei.
+    const end = (id: string, x1: number, x2: number, single: boolean): DriveLane =>
+      single
+        ? { id, kind: 'aisle', x1, y1: aisleCenterY, x2, y2: aisleCenterY, aisleKey, singleTrack: true }
+        : { id, kind: 'aisle', x1, y1: aisleCenterY, x2, y2: aisleCenterY, aisleKey, oneWay };
+    lanes.push(end(`aisle-${aisleKey}-w`, block.laneX1, rackX1, handoverEndAt(block.aisles, aisle, 'west')));
+    lanes.push({ id: `aisle-${aisleKey}`, kind: 'aisle', x1: rackX1, y1: aisleCenterY, x2: rackX2, y2: aisleCenterY, aisleKey, oneWay });
+    lanes.push(end(`aisle-${aisleKey}-e`, rackX2, block.laneX2, handoverEndAt(block.aisles, aisle, 'east')));
 
     // Lewa strona (patrząc od przyjęć) to rząd nad aleją, prawa – pod nią.
     const rows = [
@@ -367,66 +369,80 @@ function generateDocks(c: WarehouseConfig): Dock[] {
   return docks;
 }
 
-/** Miejsca P&D na jednym czole regału: 2 rzędy (wzdłuż alei) × 2 kolumny (w głąb, ku regałowi). */
+/** Miejsca P&D na jednym czole regału: 2 kolumny (wzdłuż alei) × 2 rzędy (ku alei k-1 i ku alei k). */
 const HANDOVER_ROWS = 2;
 const HANDOVER_COLS = 2;
-/** Koniec zatoczki P&D (punkt postoju wózka) od osi alei poprzecznej (m). */
-const HANDOVER_STUB_M = 2.2;
+/** Punkt postoju wózka przy P&D: tyle metrów od osi alei głównej w głąb końcówki alei. */
+const HANDOVER_STOP_M = 3.3;
+
+/** Strona bloku (zachód/wschód), po której aleja k ma P&D: przy wjeździe do niej. Aleja 1 – żadna. */
+export function handoverSide(aisle: number): 'west' | 'east' | null {
+  if (aisle < 2) return null;
+  return aisle % 2 === 1 ? 'west' : 'east';
+}
 
 /**
- * Stanowiska przekazania palet (P&D) na wejściu do każdej podstrefy kompletacji poza pierwszą.
- * Każde ma zatoczkę: krótki ślepy wjazd (jeden tor) z alei przy czole regału między ostatnią
- * aleją poprzedniej podstrefy a pierwszą nowej – po tej stronie bloku, po której kończy się
- * wężyk poprzedniej podstrefy (aleje nieparzyste jadą na wschód, parzyste na zachód), więc
- * następna podstrefa zaczyna się wjazdem z tej samej alei. W B granice są po alejach
- * nieparzystych (P&D przy alei poprzecznej), w A po 5 alej – na przemian przy alei głównej
- * (od strony pól wysyłek) i poprzecznej. Wózek skręca w zatoczkę z dowolnego pasa, odkłada albo
- * podejmuje paletę i wycofuje się na aleję – nie staje na jezdni i nie zawraca, a w zatoczce
- * jest naraz jeden wózek.
+ * Czy końcówka alei po danej stronie służy do P&D (jeden tor w obie strony): to pierwszy
+ * odcinek alei k z P&D po tej stronie albo ostatni odcinek alei k-1 (jej wyjazd).
+ */
+export function handoverEndAt(aisles: number, aisle: number, side: 'west' | 'east'): boolean {
+  return handoverSide(aisle) === side || (aisle + 1 <= aisles && handoverSide(aisle + 1) === side);
+}
+
+/**
+ * Stanowiska przekazania palet (P&D) przy każdej alei poza pierwszą (4.12.2026, aleje zamiast
+ * podstref): do alei 1 nikt nie przekazuje – paleta zaczyna się w pierwszej alei z przystankami.
+ * P&D alei k stoi przy czole podwójnego regału między aleją k-1 a k, po stronie wjazdu do alei k
+ * (nieparzyste po zachodniej, parzyste po wschodniej stronie bloku), bez wyjątków.
+ *
+ * Dojazd (zasady użytkownika, 4.12): z dwóch stron – z pierwszego odcinka alei k i z ostatniego
+ * odcinka alei k-1. Oba odcinki (od alei głównej do regałów) to jeden tor w obie strony, blok na
+ * jeden wózek. Wózek staje na osi alei, obraca się do palet, odkłada albo podejmuje i jedzie dalej:
+ * w głąb alei k (ma tam przystanki), na aleję główną (wyjazd z alei k-1) albo cofa na aleję główną
+ * (wjechał tylko do P&D – w alei k-1 to jedyny dozwolony wjazd pod prąd). Stronę wybiera wózek:
+ * bliższą (vehicles.ts). Zatoczek od alei głównej już nie ma.
  */
 function generateHandovers(
   c: WarehouseConfig,
   block: WarehouseConfig['blocks'][number],
   bays: Record<Id, RackBay>,
   locations: Record<Id, Location>,
-  lanes: DriveLane[],
 ): void {
   const pitch = aislePitch(c);
-  for (const sub of PICK_SUBZONES) {
-    if (sub.zone !== block.zone || sub.from <= 1 || sub.from > block.aisles) continue;
-    const last = sub.from - 1; // ostatnia aleja poprzedniej podstrefy
-    // Nieparzysta aleja kończy się na wschodzie: zatoczka z alei po wschodniej stronie bloku
-    // w stronę regałów (na zachód); parzysta – z alei zachodniej na wschód.
-    const east = last % 2 === 1;
-    const crossX = east ? block.laneX2 : block.laneX1;
-    const dir = east ? -1 : 1;
-    const heading = dir > 0 ? 0 : Math.PI;
+  for (let aisle = 2; aisle <= block.aisles; aisle++) {
+    const side = handoverSide(aisle)!;
+    const crossX = side === 'west' ? block.laneX1 : block.laneX2;
+    const dir = side === 'west' ? 1 : -1; // w głąb bloku
     const zone = handoverZone(block.zone);
-    const top = block.y + (last - 1) * pitch;
-    const faceY = top + 2 * c.rackDepth + c.aisleWidth + c.flue / 2; // środek podwójnego rzędu last|last+1
-    const bayAddr = { zone, aisle: sub.from, column: 1 };
-    const spotW = 1.2; // paleta EUR wzdłuż osi x (w głąb)
-    const spotH = 0.9; // 0,8 m bokiem + luz
-    const w = HANDOVER_COLS * spotW + 0.1;
-    const h = HANDOVER_ROWS * spotH;
-    const stopX = crossX + dir * HANDOVER_STUB_M;
-    const xNear = stopX + dir * 0.75; // palety tuż przed wózkiem stojącym na końcu zatoczki (widły nad nimi)
-    const xFar = xNear + dir * (HANDOVER_COLS - 1) * (spotW + 0.1);
-    lanes.push({ id: `handover-${zone}-${sub.from}`, kind: 'main', x1: stopX, y1: faceY, x2: crossX, y2: faceY, singleTrack: true });
+    const yK = block.y + (aisle - 1) * pitch + c.rackDepth + c.aisleWidth / 2; // oś alei k
+    const yPrev = yK - pitch; // oś alei k-1
+    const faceY = (yK + yPrev) / 2; // środek podwójnego rzędu k-1|k
+    const stopX = crossX + dir * HANDOVER_STOP_M;
+    const bayAddr = { zone, aisle, column: 1 };
+    const spotW = 0.8; // paleta EUR bokiem wzdłuż alei (widły w poprzek)
+    const spotH = 1.2;
+    const gapX = 0.2;
+    const gapY = 0.1;
+    const w = HANDOVER_COLS * spotW + (HANDOVER_COLS - 1) * gapX + 0.1;
+    const h = HANDOVER_ROWS * spotH + (HANDOVER_ROWS - 1) * gapY + 0.1;
+    // Z alei k wózek patrzy na północ (ku alei k-1), z alei k-1 – na południe.
+    const fromK = { x: stopX, y: yK, heading: -Math.PI / 2 };
+    const fromPrev = { x: stopX, y: yPrev, heading: Math.PI / 2 };
     const bay: RackBay = {
       id: formatBayId(bayAddr),
       zone,
-      aisle: sub.from,
+      aisle,
       side: 'right',
       column: 1,
-      x: Math.min(xNear, xFar) - spotW / 2 - 0.05,
+      x: stopX - w / 2,
       y: faceY - h / 2,
       w,
       h,
       locationIds: [],
-      accessX: stopX,
-      accessY: faceY,
-      accessHeading: heading,
+      accessX: fromK.x,
+      accessY: fromK.y,
+      accessHeading: fromK.heading,
+      accessAlt: fromPrev,
     };
     let position = 1;
     for (let col = 0; col < HANDOVER_COLS; col++) {
@@ -435,7 +451,7 @@ function generateHandovers(
         locations[id] = {
           id,
           zone,
-          aisle: sub.from,
+          aisle,
           column: 1,
           level: 0,
           position,
@@ -443,12 +459,13 @@ function generateHandovers(
           maxHeightCm: 300,
           maxWeightKg: 1500,
           beamHeightCm: 0,
-          x: xNear + dir * col * (spotW + 0.1),
-          y: bay.y + (row + 0.5) * spotH,
+          x: bay.x + 0.05 + spotW / 2 + col * (spotW + gapX),
+          y: bay.y + 0.05 + spotH / 2 + row * (spotH + gapY),
           palletIds: [],
           reservedByTaskId: null,
           blocked: false,
-          access: { x: stopX, y: faceY, heading },
+          access: fromK,
+          accessAlt: fromPrev,
         };
         bay.locationIds.push(id);
         position++;

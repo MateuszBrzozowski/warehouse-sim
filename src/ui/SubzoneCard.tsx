@@ -2,7 +2,7 @@
 // czeka, kto tu pracuje i przypinanie kompletatorów. Przypięty kompletator pracuje tylko tu,
 // automat go nie przenosi; „automat” oddaje go z powrotem do rozdziału według pracy.
 
-import { legWorkSeconds, MAX_PICKERS_PER_SUBZONE, PICK_SUBZONES, zonesOf } from '../sim/wms/pickZones';
+import { AISLE_PICKER_LIMIT, aislesOf, describeAisles, groupOfAisle, groupsOf, hasGroup, legWorkSeconds, PICK_SUBZONES } from '../sim/wms/pickZones';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { handoverIds } from './handovers';
@@ -29,19 +29,19 @@ export function SubzoneCard() {
   let pallets = 0;
   for (const t of tasks) {
     if (t.type !== 'pick') continue;
-    if (t.subzone === subzone) {
+    if (t.aisle && groupOfAisle(t.aisle) === subzone) {
       work += legWorkSeconds(t.picks ?? [], t.status === 'inProgress');
       pallets++;
     }
     for (const leg of t.legs ?? []) {
-      if (leg.subzone !== subzone) continue;
+      if (groupOfAisle(leg.aisle) !== subzone) continue;
       work += legWorkSeconds(leg.picks, false);
       pallets++;
     }
   }
   const pickers = vehicles.filter((v) => v.type === 'orderPicker').sort((a, b) => (a.id < b.id ? -1 : 1));
-  const here = pickers.filter((v) => zonesOf(v).includes(subzone));
-  const pinned = here.filter((v) => v.pickZoneManual).length;
+  const here = pickers.filter((v) => groupsOf(v).includes(subzone));
+  const pinned = here.filter((v) => v.pickAislesManual).length;
   // Stanowiska P&D liczone raz na halę – przeglądanie wszystkich lokacji co migawkę zacinało grę.
   const handover = world ? (handoverIds(world.layout, world.locations).get(subzone) ?? []).map((id) => world.locations[id]).filter(Boolean) : [];
   const waiting = handover.reduce((s, l) => s + l.palletIds.length, 0);
@@ -70,27 +70,27 @@ export function SubzoneCard() {
       )}
       {handover.length > 0 && (
         <p className="muted">
-          Na P&D przed podstrefą: {waiting}/{handover.length} palet
+          Na P&D w alejach grupy: {waiting}/{handover.length} palet
         </p>
       )}
       <p className={manual && here.length === 0 && work > 0 ? 'warning-text' : 'muted'}>
         Pracuje tu {here.length}
         {manual ? '' : ` (przypiętych ${pinned}`}
-        {manual ? ` z ${MAX_PICKERS_PER_SUBZONE} możliwych` : `, najwyżej ${MAX_PICKERS_PER_SUBZONE} w podstrefie)`}.
+        {manual ? '' : ')'}, najwyżej {AISLE_PICKER_LIMIT} KP na aleję.
         {manual && here.length === 0 && work > 0 && ' Nikt nie kompletuje – praca stoi.'}
       </p>
       <ul className="pickers">
         {pickers.map((v) => {
-          const mine = zonesOf(v).includes(subzone);
+          const mine = hasGroup(v, subzone);
           return (
             <li key={v.id} className={mine ? 'is-here' : undefined}>
               <span className="id">{v.id}</span>
               <span className="muted where">
                 {!v.operatorId && manual
                   ? 'bez człowieka'
-                  : v.pickZone
-                    ? `${zonesOf(v).join(', ')}${manual ? '' : v.pickZoneManual ? ' (przypięty)' : ' (automat)'}`
-                    : 'bez podstrefy'}
+                  : aislesOf(v).length
+                    ? `${describeAisles(aislesOf(v))}${manual ? '' : v.pickAislesManual ? ' (przypięty)' : ' (automat)'}`
+                    : 'bez alej'}
                 {v.taskId ? ' · pracuje' : ''}
               </span>
               {manual ? (
@@ -101,14 +101,14 @@ export function SubzoneCard() {
                 ) : (
                   <button
                     type="button"
-                    disabled={!v.operatorId || here.length >= MAX_PICKERS_PER_SUBZONE}
+                    disabled={!v.operatorId}
                     onClick={() => setPickZone(v.id, subzone)}
                     title="Dodaj mu tę podstrefę (inne zostają) – paletę przez swoje podstrefy wiezie dalej bez P&D"
                   >
                     tutaj
                   </button>
                 )
-              ) : mine && v.pickZoneManual ? (
+              ) : mine && v.pickAislesManual ? (
                 <button type="button" onClick={() => setPickZone(v.id, null)} title="Odepnij – automat znów przydziela go według pracy">
                   automat
                 </button>

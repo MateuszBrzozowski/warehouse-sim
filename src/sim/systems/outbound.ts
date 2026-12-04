@@ -491,7 +491,7 @@ function topUpShorts(world: WorldState, route: Route, active: Map<Id, Task[]>, c
       if (merged.length === 1) {
         const parts = splitLegs(world, merged[0]);
         open.picks = parts[0].picks;
-        open.subzone = parts[0].subzone;
+        open.aisle = parts[0].aisle;
         if (parts.length > 1) {
           open.legs = parts.slice(1);
           delete open.toLocationId;

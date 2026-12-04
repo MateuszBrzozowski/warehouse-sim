@@ -29,7 +29,7 @@ function pick(world: WorldState, id: string, routeId: string, extra: Partial<Tas
     type: 'pick',
     priority: -Math.floor(r.cutoff / 60),
     orderId: `O-${routeId}`,
-    subzone: 'A2',
+    aisle: 'A-06',
     picks: [],
     requires: { equipment: 'orderPicker' },
     assignedTo: null,
@@ -82,29 +82,31 @@ describe('kompletacja ręcznie', () => {
     expect(order([laterRoute, fresh, pdB3, pdB2])).toEqual(['T-3', 'T-2', 'T-1', 'T-4']);
   });
 
-  it('podstrefę daje gracz: najwyżej 4, „Odwołaj” zdejmuje', () => {
+  it('aleje daje gracz: najwyżej 3 KP na aleję, „Odwołaj” zdejmuje', () => {
     const world = setup();
-    for (const id of ['KP-01', 'KP-02', 'KP-03', 'KP-04']) expect(setPickZone(world, id, 'A1')).toEqual({ ok: true });
-    expect(setPickZone(world, 'KP-05', 'A1').ok).toBe(false);
+    for (const id of ['KP-01', 'KP-02', 'KP-03']) expect(setPickZone(world, id, 'A1')).toEqual({ ok: true });
+    expect(setPickZone(world, 'KP-04', 'A-03').ok).toBe(false);
+    expect(setPickZone(world, 'KP-04', 'A-06')).toEqual({ ok: true });
     expect(setPickZone(world, 'KP-01', null)).toEqual({ ok: true });
-    expect(world.equipment['KP-01'].pickZone).toBeNull();
-    expect(setPickZone(world, 'KP-05', 'A1')).toEqual({ ok: true });
+    expect(world.equipment['KP-01'].pickAisles).toBeUndefined();
+    expect(setPickZone(world, 'KP-04', 'A-03')).toEqual({ ok: true });
+    expect(world.equipment['KP-04'].pickAisles).toEqual(['A-03', 'A-06']);
   });
 
-  it('automat nie daje podstref – także na starcie gry', () => {
+  it('automat nie daje alej – także na starcie gry', () => {
     const world = setup();
     route(world, 'TR-1', 10 * 3600);
-    pick(world, 'T-1', 'TR-1', { subzone: 'B2' });
+    pick(world, 'T-1', 'TR-1', { aisle: 'B-08' });
     world.time = GAME_START_TIME;
     updatePickZones(world, 10);
-    expect(Object.values(world.equipment).some((e) => e.pickZone)).toBe(false);
+    expect(Object.values(world.equipment).some((e) => e.pickAisles)).toBe(false);
 
     world.time = GAME_START_TIME + 600;
     updatePickZones(world, 10);
-    expect(Object.values(world.equipment).some((e) => e.pickZone)).toBe(false);
+    expect(Object.values(world.equipment).some((e) => e.pickAisles)).toBe(false);
   });
 
-  it('brak pracy w podstrefie – jeden komunikat', () => {
+  it('brak pracy w alejach – jeden komunikat', () => {
     const world = setup();
     route(world, 'TR-1', 10 * 3600);
     world.time = GAME_START_TIME + 600;
@@ -115,8 +117,8 @@ describe('kompletacja ręcznie', () => {
     noticeIdlePickers(world, ch, told);
     noticeIdlePickers(world, ch, told);
     expect(notices.filter((n) => n.startsWith('KP-01')).length).toBe(2); // pierwszy przebieg z własną mapą + jeden z told
-    // Praca w podstrefie – komunikat znika, a po jej końcu wraca.
-    pick(world, 'T-1', 'TR-1', { subzone: 'A3' });
+    // Praca w jego alei – komunikat znika.
+    pick(world, 'T-1', 'TR-1', { aisle: 'A-12' });
     noticeIdlePickers(world, ch, told);
     expect(told.has('KP-01')).toBe(false);
   });

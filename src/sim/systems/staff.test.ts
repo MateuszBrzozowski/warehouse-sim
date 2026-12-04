@@ -149,19 +149,19 @@ describe('obsada zmiany', () => {
     expect(w.skillDays).toEqual({ KP: 500, PT: 1 });
   });
 
-  it('przekazanie zmiany: nowa osoba dostaje wózek bez podstrefy KP i bez stref uzupełniania RT', () => {
+  it('przekazanie zmiany: nowa osoba dostaje wózek bez alej KP i bez stref uzupełniania RT', () => {
     const world = morningWorld(3);
     hireInitialStaff(world);
     tickStaff(world);
     const kp = Object.values(world.equipment).find((e) => e.type === 'orderPicker' && e.operatorId)!;
     const rt = Object.values(world.equipment).find((e) => e.type === 'reachTruck' && e.operatorId)!;
-    kp.pickZone = 'A1';
-    kp.pickZoneManual = true;
+    kp.pickAisles = ['A-01'];
+    kp.pickAislesManual = true;
     rt.replenishing = true;
     rt.replenishZones = ['A', 'B'];
     world.time = 14 * 3600;
     tickStaff(world);
-    expect(kp.pickZone).toBeNull();
+    expect(kp.pickAisles).toBeUndefined();
     expect(rt.replenishing).toBe(false);
     expect(rt.replenishZones).toEqual([]);
   });

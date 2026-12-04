@@ -24,6 +24,7 @@ export function HallView() {
   const [showCells, setShowCells] = useState(false);
   const [showLanes, setShowLanes] = useState(false);
   const [showRoutes, setShowRoutes] = useState(false);
+  const [showSubzones, setShowSubzones] = useState(true);
 
   const layout = useSimStore((s) => s.world?.layout ?? null);
   const vehicles = useSimStore((s) => s.vehicles);
@@ -225,6 +226,10 @@ export function HallView() {
   }, [showRoutes]);
 
   useEffect(() => {
+    rendererRef.current?.setShowSubzones(showSubzones);
+  }, [showSubzones, layout]);
+
+  useEffect(() => {
     rendererRef.current?.setTraffic(snapshot?.traffic ?? null);
   }, [snapshot]);
 
@@ -263,6 +268,9 @@ export function HallView() {
         </button>
         <button type="button" className={showCells ? 'is-active' : undefined} onClick={() => setShowCells((v) => !v)} title="Odcinki ruchu wózków: kto je zajmuje i na które ktoś czeka">
           Odcinki
+        </button>
+        <button type="button" className={showSubzones ? 'is-active' : undefined} onClick={() => setShowSubzones((v) => !v)} title="Przerywane ramki i nazwy podstref (grup alej) kompletacji">
+          Podstrefy
         </button>
         {moving && <span className="toolbar-hint">Kliknij gniazdo, potem lokację docelową w panelu</span>}
       </div>

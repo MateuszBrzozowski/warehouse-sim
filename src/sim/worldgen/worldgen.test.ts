@@ -41,7 +41,7 @@ describe('adresy', () => {
 describe('generateWarehouse – hala startowa', () => {
   const { layout, locations } = generateWarehouse(DEFAULT_WAREHOUSE);
   const allBays = Object.values(layout.bays);
-  const isHandover = (b: { zone: string }) => b.zone === 'PA' || b.zone === 'PB';
+  const isHandover = (b: { zone: string }) => b.zone === 'PA' || b.zone === 'PB' || b.zone === 'PC';
   const bays = allBays.filter((b) => b.zone !== INBOUND_ZONE && b.zone !== OUTBOUND_ZONE && b.zone !== OUTBOUND_BUFFER_ZONE && !isHandover(b));
   const rackLocations = Object.values(locations).filter((l) => l.type === 'pick' || l.type === 'reserve');
 
@@ -82,22 +82,37 @@ describe('generateWarehouse – hala startowa', () => {
     }
   });
 
-  it('stanowiska P&D: po 4 miejsca na wejściu do każdej podstrefy poza pierwszą, przy czole regału', () => {
+  it('stanowiska P&D: po 4 miejsca przy każdej alei poza pierwszą, po stronie wjazdu, przy czole nad aleją', () => {
     const spots = Object.values(locations).filter((l) => l.type === 'handover');
-    // A2, A3, A4, B2, B3 – po jednym czole na 4 palety (2 × 2).
-    expect(spots).toHaveLength(5 * 4);
+    // A i B po 19 (aleje 2–20), C 2 (aleje 2–3) – po jednym czole na 4 palety (2 × 2).
+    expect(spots).toHaveLength(40 * 4);
+    expect(allBays.filter(isHandover)).toHaveLength(40);
     for (const l of spots) expect(l.access).toBeDefined();
-    expect(allBays.filter(isHandover)).toHaveLength(5);
-    // Każde z zatoczką: ślepy pas z alei po tej stronie, po której kończy się wężyk poprzedniej
-    // podstrefy (B: przy alei poprzecznej; A po 5 alej: A2 i A4 przy alei głównej od pól, A3 przy
-    // poprzecznej), wózek staje na jego końcu przodem do palet, w stronę regałów.
-    const cross = DEFAULT_WAREHOUSE.mainLanes.find((m) => m.id === 'main-cross')!.x1;
-    for (const l of spots) {
-      if (l.zone === 'PB') expect(l.access!.heading === Math.PI && l.access!.x < cross, l.id).toBe(true);
-      else if (l.aisle === 11) expect(l.access!.heading === 0 && l.access!.x > cross, l.id).toBe(true);
-      else expect(l.access!.heading === Math.PI && l.access!.x > 147, l.id).toBe(true);
+    expect(spots.some((l) => l.aisle === 1)).toBe(false);
+    // Nieparzysta aleja jedzie na wschód – P&D po zachodniej stronie bloku, parzysta po wschodniej.
+    // Dwa dojazdy (4.12): z osi alei k (przodem na północ) i z osi alei k-1 (przodem na południe),
+    // w końcówce alei między aleją główną a regałami.
+    const pitch = 2 * DEFAULT_WAREHOUSE.rackDepth + DEFAULT_WAREHOUSE.aisleWidth + DEFAULT_WAREHOUSE.flue;
+    for (const block of DEFAULT_WAREHOUSE.blocks) {
+      for (const l of spots.filter((s) => s.zone === `P${block.zone}`)) {
+        const west = l.aisle % 2 === 1;
+        const crossX = west ? block.laneX1 : block.laneX2;
+        const yK = block.y + (l.aisle - 1) * pitch + DEFAULT_WAREHOUSE.rackDepth + DEFAULT_WAREHOUSE.aisleWidth / 2;
+        expect(l.access!.heading, l.id).toBe(-Math.PI / 2);
+        expect(l.access!.y, l.id).toBeCloseTo(yK);
+        expect(l.accessAlt!.heading, l.id).toBe(Math.PI / 2);
+        expect(l.accessAlt!.y, l.id).toBeCloseTo(yK - pitch);
+        expect(Math.abs(l.access!.x - crossX), l.id).toBeGreaterThan(1.6);
+        expect(Math.abs(l.access!.x - crossX), l.id).toBeLessThan(5);
+        // Paleta między dwiema osiami alej.
+        expect(l.y, l.id).toBeGreaterThan(yK - pitch);
+        expect(l.y, l.id).toBeLessThan(yK);
+      }
     }
-    expect(layout.lanes.filter((l) => l.id.startsWith('handover-') && l.singleTrack)).toHaveLength(5);
+    expect(layout.lanes.filter((l) => l.id.startsWith('handover-'))).toHaveLength(0);
+    // Końcówki przy P&D: jeden tor w obie strony. B i A: zachód aleje 2–19, wschód 1–20; C: zachód 2–3, wschód 1–2.
+    const ends = layout.lanes.filter((l) => l.kind === 'aisle' && l.singleTrack);
+    expect(ends).toHaveLength(18 + 20 + 18 + 20 + 2 + 2);
   });
 
   it('każde gniazdo ma 18 lokacji', () => {
@@ -256,8 +271,9 @@ describe('generateWarehouse – wysokości i pasy jazdy', () => {
   });
 
   it('każda aleja robocza ma pas jazdy, który nie przecina regałów', () => {
+    // Aleja = końcówka zachodnia, część między regałami, końcówka wschodnia.
     const aisleLanes = layout.lanes.filter((l) => l.kind === 'aisle');
-    expect(aisleLanes).toHaveLength(20 + 20 + 3);
+    expect(aisleLanes).toHaveLength(3 * (20 + 20 + 3));
     const bays = Object.values(layout.bays);
     for (const lane of layout.lanes) {
       for (const b of bays) {
@@ -274,7 +290,7 @@ describe('generateWarehouse – wysokości i pasy jazdy', () => {
 
   it('punkt dostępu gniazda leży na pasie jego alei', () => {
     const bay = layout.bays['B-07-023'];
-    const lane = layout.lanes.find((l) => l.aisleKey === 'B-07')!;
+    const lane = layout.lanes.find((l) => l.id === 'aisle-B-07')!;
     expect(bay.accessY).toBe(lane.y1);
     expect(bay.accessX).toBeGreaterThan(lane.x1);
     expect(bay.accessX).toBeLessThan(lane.x2);
@@ -293,9 +309,9 @@ describe('generateWarehouse – mała konfiguracja', () => {
       areas: [],
     };
     const { layout, locations } = generateWarehouse(small);
-    // 2 aleje × 2 strony × 3 gniazda × 2 poziomy × 3 pozycje
-    expect(Object.keys(layout.bays)).toHaveLength(12);
-    expect(Object.keys(locations)).toHaveLength(72);
+    // 2 aleje × 2 strony × 3 gniazda × 2 poziomy × 3 pozycje + P&D alei 2 (4 miejsca)
+    expect(Object.keys(layout.bays)).toHaveLength(13);
+    expect(Object.keys(locations)).toHaveLength(76);
   });
 });
 
