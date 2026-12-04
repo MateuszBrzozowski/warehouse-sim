@@ -1,0 +1,409 @@
+// Aplikacja „Kompletacja” w tablecie (4.12, zasady „aleje zamiast podstref”): po lewej aleje
+// pod grupami (praca, P&D, kto przypisany; czerwona – praca bez nikogo), po prawej kompletatorzy
+// (wprawa, suma pracy, aleje). Aleje zaznacza się kliknięciem (Shift – zakres, nagłówek – grupa),
+// a kompletatorowi daje „Przypisz” / zabiera „Zabierz”.
+
+import type { Equipment, Task } from '../sim/model/types';
+import { formatClock } from '../sim/time';
+import { AISLE_KP_MAX, AISLE_PICKER_LIMIT, AISLE_RT_LIMIT, AISLE_RT_MAX, aislesOf, describeAisles, groupAisles, groupOfAisle, legWorkSeconds, PICK_SUBZONES } from '../sim/wms/pickZones';
+import { tempoOn } from '../sim/worldgen/staff';
+import { useSelectionStore } from '../store/selectionStore';
+import { useSimStore } from '../store/simStore';
+import { type AisleSort, type KpSort, useTabletStore } from '../store/tabletStore';
+import { handoverIdsByAisle } from './handovers';
+import './PickingApp.css';
+
+const AISLE_SORTS: { id: AisleSort; label: string; title: string }[] = [
+  { id: 'hall', label: 'kolejność', title: 'W kolejności hali.' },
+  { id: 'work', label: 'czas', title: 'Najwięcej pracy (czasu) na górze.' },
+  { id: 'pallets', label: 'palety', title: 'Najwięcej palet na górze.' },
+  { id: 'stops', label: 'przystanki', title: 'Najwięcej przystanków na górze.' },
+];
+
+const LIMIT_KP = Array.from({ length: AISLE_KP_MAX + 1 }, (_, i) => i);
+const LIMIT_RT = Array.from({ length: AISLE_RT_MAX + 1 }, (_, i) => i);
+
+const SORTS: { id: KpSort; label: string; title: string }[] = [
+  { id: 'id', label: 'numer', title: 'Po numerze wózka.' },
+  { id: 'skill', label: 'wprawa', title: 'Najwprawniejsi na górze.' },
+  { id: 'work', label: 'praca', title: 'Najmniej pracy na górze – komu dołożyć alej.' },
+];
+
+const hhmm = (t: number) => formatClock(t).slice(0, 5);
+const minutes = (s: number) => {
+  const m = Math.round(s / 60);
+  return m < 90 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
+};
+
+interface AisleStat {
+  pallets: number;
+  stops: number;
+  /** Praca z mierzonym tempem grupy (s). */
+  work: number;
+}
+
+export function PickingApp() {
+  const snapshot = useSimStore((s) => s.snapshot);
+  const world = useSimStore((s) => s.world);
+  const vehicles = useSimStore((s) => s.vehicles);
+  const tasks = useSimStore((s) => s.tasks);
+  const routes = useSimStore((s) => s.routes);
+  const orders = useSimStore((s) => s.orders);
+  const setPickZone = useSimStore((s) => s.setPickZone);
+  const setAisleLimits = useSimStore((s) => s.setAisleLimits);
+  const followVehicle = useSelectionStore((s) => s.followVehicle);
+  const selected = useTabletStore((s) => s.selectedAisles);
+  const clickAisle = useTabletStore((s) => s.clickAisle);
+  const markAisles = useTabletStore((s) => s.markAisles);
+  const setSelectedAisles = useTabletStore((s) => s.setSelectedAisles);
+  const setOpen = useTabletStore((s) => s.setOpen);
+  const kpSort = useTabletStore((s) => s.kpSort);
+  const kpOrder = useTabletStore((s) => s.kpOrder);
+  const sortKps = useTabletStore((s) => s.sortKps);
+  const kpFlipped = useTabletStore((s) => s.kpFlipped);
+  const aisleFlipped = useTabletStore((s) => s.aisleFlipped);
+  const aisleSort = useTabletStore((s) => s.aisleSort);
+  const aisleOrder = useTabletStore((s) => s.aisleOrder);
+  const sortAisles = useTabletStore((s) => s.sortAisles);
+  if (!snapshot || !world) return <p className="muted">Generowanie magazynu…</p>;
+
+  const forecast = snapshot.pickForecast;
+  const limits = snapshot.aisleLimits;
+  const kpLim = (a: string) => limits[a]?.kp ?? AISLE_PICKER_LIMIT;
+  const rtLim = (a: string) => limits[a]?.rt ?? AISLE_RT_LIMIT;
+  const workers = new Map(snapshot.workers.map((w) => [w.id, w]));
+  const kps = vehicles.filter((v) => v.type === 'orderPicker').sort((a, b) => (a.id < b.id ? -1 : 1));
+  const staffed = kps.filter((e) => e.operatorId);
+  const selectedSet = new Set(selected);
+
+  // Praca w alejach: części palet (także dalsze części w łańcuchu), z tempem grupy.
+  const stats = new Map<string, AisleStat>();
+  const add = (aisle: string, picks: NonNullable<Task['picks']>, started: boolean) => {
+    const g = groupOfAisle(aisle);
+    if (!g) return;
+    const s = stats.get(aisle) ?? { pallets: 0, stops: 0, work: 0 };
+    s.pallets++;
+    s.stops += picks.filter((p) => !p.done).length;
+    s.work += legWorkSeconds(picks, started) * (forecast.subzones[g]?.pace ?? 1);
+    stats.set(aisle, s);
+  };
+  const routeById = new Map(routes.map((r) => [r.id, r]));
+  const routeIdOfOrder = new Map(orders.map((o) => [o.id, o.routeId]));
+  const taskById = new Map<string, Task>();
+  for (const t of tasks) {
+    if (t.type !== 'pick' || t.status === 'done' || t.status === 'cancelled') continue;
+    taskById.set(t.id, t);
+    if (t.aisle) add(t.aisle, t.picks ?? [], t.status === 'inProgress');
+    for (const leg of t.legs ?? []) add(leg.aisle, leg.picks, false);
+  }
+
+  // Kto ma aleję (tylko wózki z człowiekiem pracują).
+  const who = new Map<string, Equipment[]>();
+  for (const e of staffed)
+    for (const a of aislesOf(e)) {
+      const list = who.get(a);
+      if (list) list.push(e);
+      else who.set(a, [e]);
+    }
+  const nobody = PICK_SUBZONES.flatMap((g) => groupAisles(g.id)).filter((a) => (stats.get(a)?.work ?? 0) > 0 && !who.get(a)?.length);
+
+  const pdIds = handoverIdsByAisle(world.layout, world.locations);
+  const pdOf = (a: string) => (pdIds.get(a) ?? []).map((id) => world.locations[id]).filter(Boolean);
+
+  // Suma pracy kompletatora: praca jego alej dzielona między przypisanych do nich.
+  const workOf = (e: Equipment) => aislesOf(e).reduce((s, a) => s + (stats.get(a)?.work ?? 0) / Math.max(1, who.get(a)?.length ?? 1), 0);
+
+  const statusOf = (e: Equipment): { text: string; alarm: boolean } => {
+    const t = e.taskId ? taskById.get(e.taskId) : undefined;
+    const rid = t?.orderId ? routeIdOfOrder.get(t.orderId) : undefined;
+    const r = rid ? routeById.get(rid) : undefined;
+    const aisles = aislesOf(e);
+    if (t) return { text: `${t.topUp ? 'dobranie' : 'kompletuje'}${t.aisle ? ` w ${t.aisle}` : ''}${r ? ` – trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}`, alarm: false };
+    if (!e.operatorId) return { text: 'bez człowieka', alarm: false };
+    if (aisles.length === 0) return { text: 'wolny – czeka na aleje', alarm: true };
+    if (!aisles.some((a) => (stats.get(a)?.work ?? 0) > 0)) return { text: 'brak pracy w jego alejach – przerzuć go', alarm: true };
+    return { text: 'jedzie po następną paletę', alarm: false };
+  };
+
+  // „+ zaznaczone”: dokłada aleje, których nie ma, pomijając pełne (limit KP alei).
+  const giveSelected = (e: Equipment) => {
+    const mine = aislesOf(e);
+    const missing = selected.filter((a) => !mine.includes(a));
+    const full = missing.filter((a) => (who.get(a)?.length ?? 0) >= kpLim(a));
+    for (const a of missing) if (!full.includes(a)) setPickZone(e.id, a);
+    // Po przypisaniu zaznaczenie się czyści (4.12, gracz): zwykle wybiera się aleje dla jednego KP i szuka dalej.
+    setSelectedAisles([]);
+    if (full.length) useSimStore.setState({ notice: { id: Date.now(), level: 'error', text: `${e.id}: pominięte ${describeAisles(full)} – komplet KP (limit alei).` } });
+  };
+  const takeSelected = (e: Equipment) => {
+    for (const a of selected) if (aislesOf(e).includes(a)) setPickZone(e.id, a);
+  };
+
+  const working = staffed.filter((e) => aislesOf(e).length > 0).length;
+
+  // Sortowanie: kolejność zapamiętana przy kliknięciu (praca zmienia się co chwilę – karty nie skaczą).
+  const tempoOf = (e: Equipment) => {
+    const w = e.operatorId ? workers.get(e.operatorId) : undefined;
+    return w ? tempoOn(w, 'KP') : -1;
+  };
+  // Drugi klik w ten sam przycisk odwraca kierunek; wózki bez człowieka zawsze na końcu.
+  const sortedIds = (by: KpSort, flipped: boolean): string[] => {
+    const list = kps.filter((e) => e.operatorId);
+    if (by === 'skill') list.sort((a, b) => tempoOf(b) - tempoOf(a));
+    else if (by === 'work') list.sort((a, b) => workOf(a) - workOf(b));
+    if (flipped) list.reverse();
+    return list.concat(kps.filter((e) => !e.operatorId)).map((e) => e.id);
+  };
+  // Sortowanie alej w grupach, grupy według sumy – też zamrożone przy kliknięciu.
+  const metric = (by: AisleSort, a: string) => {
+    const s = stats.get(a);
+    return !s ? 0 : by === 'work' ? s.work : by === 'pallets' ? s.pallets : by === 'stops' ? s.stops : 0;
+  };
+  const sortedAisleIds = (by: AisleSort, flipped: boolean): string[] => {
+    const groups = PICK_SUBZONES.map((g) => ({ g, aisles: [...groupAisles(g.id)] }));
+    if (by !== 'hall') {
+      const total = (x: (typeof groups)[number]) => x.aisles.reduce((s, a) => s + metric(by, a), 0);
+      for (const x of groups) x.aisles.sort((a, b) => metric(by, b) - metric(by, a));
+      groups.sort((x, y) => total(y) - total(x));
+    }
+    const out = groups.flatMap((x) => x.aisles);
+    return flipped ? out.reverse() : out;
+  };
+  const aisleRank = new Map(aisleOrder.map((id, i) => [id, i]));
+  const byRank = (a: string, b: string) => (aisleRank.get(a) ?? 1e9) - (aisleRank.get(b) ?? 1e9);
+  const plain = aisleSort === 'hall' && !aisleFlipped;
+  const groupView = PICK_SUBZONES.map((g) => ({ g, aisles: plain ? groupAisles(g.id) : [...groupAisles(g.id)].sort(byRank) }));
+  if (!plain) groupView.sort((x, y) => byRank(x.aisles[0], y.aisles[0]));
+  const visibleAisles = groupView.flatMap((x) => x.aisles);
+
+  const rank = new Map(kpOrder.map((id, i) => [id, i]));
+  const ordered = kpSort === 'id' && !kpFlipped ? kps : [...kps].sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9) || (a.id < b.id ? -1 : 1));
+
+  return (
+    <div className="picking-app">
+      <div className="picking-summary">
+        <p className={`one-line${forecast.needed > working ? ' warning-text' : ''}`}>
+          Kompletuje: {working} z {staffed.length} KP na zmianie · potrzeba {forecast.needed} KP
+          {forecast.lost > 0 && <span className="warning-text"> · {forecast.lost} {forecast.lost === 1 ? 'trasa nie zdąży' : 'tras nie zdąży'} nawet z kompletem</span>}
+          {forecast.finishAt !== null && <> · puszczone trasy skończą ok. {hhmm(forecast.finishAt)}</>}
+        </p>
+        <p className={`one-line${nobody.length ? ' warning-text' : ' muted'}`} title={nobody.length ? describeAisles(nobody) : undefined}>
+          Bez nikogo: {nobody.length} {nobody.length === 1 ? 'aleja' : nobody.length > 1 && nobody.length < 5 ? 'aleje' : 'alej'}
+          {nobody.length > 0 && <> ({describeAisles(nobody)})</>}
+        </p>
+      </div>
+
+      <div className="picking-columns">
+        <section className="picking-col">
+          <div className="picking-toolbar">
+            <span className="one-line">
+              Zaznaczone: <strong>{selected.length}</strong>
+              {selected.length > 0 && <span className="muted"> ({describeAisles(selected)})</span>}
+            </span>
+            <button type="button" disabled={selected.length === 0} onClick={() => setSelectedAisles([])}>
+              Wyczyść
+            </button>
+            <span className="muted">Sortuj:</span>
+            {AISLE_SORTS.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={aisleSort === o.id}
+                className={aisleSort === o.id ? 'is-active' : undefined}
+                title={`${o.title} Aleje układają się w grupach, grupy według sumy. Drugi klik odwraca kierunek. Kolejność ustala się przy kliknięciu.`}
+                onClick={() => {
+                  const flip = aisleSort === o.id ? !aisleFlipped : false;
+                  sortAisles(o.id, sortedAisleIds(o.id, flip), flip);
+                }}
+              >
+                {o.label}
+                {aisleSort === o.id && (aisleFlipped ? ' ▲' : ' ▼')}
+              </button>
+            ))}
+          </div>
+          {/* Limity hurtem – pasek stoi zawsze, bez zaznaczenia wyszarzony. */}
+          <div className="picking-toolbar is-sub">
+            <span className="muted">Zaznaczonym ustaw:</span>
+            <label title="Limit KP: ilu kompletatorów może mieć aleję. Aleje z większą liczbą przypisanych zostaną pominięte.">
+              limit KP{' '}
+              <select value="" disabled={selected.length === 0} onChange={(ev) => ev.target.value !== '' && setAisleLimits(selected, { kp: Number(ev.target.value) })}>
+                <option value="">–</option>
+                {LIMIT_KP.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label title="Limit RT: ile reach trucków naraz z uzupełnianiem i pełnymi paletami. Wszystkich wózków naraz w alei: limit KP + limit RT.">
+              limit RT{' '}
+              <select value="" disabled={selected.length === 0} onChange={(ev) => ev.target.value !== '' && setAisleLimits(selected, { rt: Number(ev.target.value) })}>
+                <option value="">–</option>
+                {LIMIT_RT.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="muted one-line">domyślnie KP {AISLE_PICKER_LIMIT}, RT {AISLE_RT_LIMIT}; w alei naraz najwyżej KP + RT wózków</span>
+          </div>
+          <div className="picking-scroll">
+            {groupView.map(({ g, aisles }) => {
+              const all = aisles.every((a) => selectedSet.has(a));
+              const some = !all && aisles.some((a) => selectedSet.has(a));
+              const gWork = aisles.reduce((s, a) => s + (stats.get(a)?.work ?? 0), 0);
+              const gWho = new Set(aisles.flatMap((a) => who.get(a) ?? []));
+              const f = forecast.subzones[g.id];
+              return (
+                <div key={g.id} className="aisle-group">
+                  <label className="aisle-group-head">
+                    <input
+                      type="checkbox"
+                      checked={all}
+                      ref={(el) => {
+                        if (el) el.indeterminate = some;
+                      }}
+                      onChange={() => markAisles(aisles, !all)}
+                    />
+                    <strong>{g.id}</strong>
+                    <span className="muted">{describeAisles(aisles)}</span>
+                    <span className="gap" />
+                    <span>{gWork > 0 ? `ok. ${minutes(gWork)} pracy` : <span className="muted">bez pracy</span>}</span>
+                    <span className={gWork > 0 && gWho.size < (f?.suggested ?? 0) ? 'warning-text' : undefined} title="KP z aleją w grupie / ilu przydałoby się przy najlepszym rozstawieniu">
+                      KP {gWho.size}/{f?.suggested ?? 0}
+                    </span>
+                  </label>
+                  {aisles.map((a) => {
+                    const s = stats.get(a);
+                    const here = who.get(a) ?? [];
+                    const alarm = !!s && s.work > 0 && here.length === 0;
+                    const pd = pdOf(a);
+                    const pdUsed = pd.filter((l) => l.palletIds.length > 0).length;
+                    return (
+                      <div
+                        key={a}
+                        className={`aisle-row${selectedSet.has(a) ? ' is-selected' : ''}${alarm ? ' is-alarm' : ''}${!s ? ' is-empty' : ''}`}
+                        onClick={(ev) => clickAisle(a, ev.shiftKey, visibleAisles)}
+                        onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
+                      >
+                        <input type="checkbox" checked={selectedSet.has(a)} readOnly tabIndex={-1} />
+                        <strong className="aisle-id">{a}</strong>
+                        <span className="num">{s ? `${s.pallets} pal.` : '–'}</span>
+                        <span className="num">{s ? `${s.stops} przyst.` : ''}</span>
+                        <span className="num">{s ? `ok. ${minutes(s.work)}` : ''}</span>
+                        <span className={`num${pd.length && pdUsed === pd.length ? ' warning-text' : ' muted'}`} title="Palety na P&D przy wjeździe do alei">
+                          {pd.length ? `P&D ${pdUsed}/${pd.length}` : ''}
+                        </span>
+                        <span className={`who one-line${alarm ? ' warning-text' : ''}`}>{here.length ? here.map((e) => e.id).join(', ') : alarm ? 'nikt nie przypisany' : 'nikt'}</span>
+                        <span className="limit" onClick={(ev) => ev.stopPropagation()} title="Przypisanych KP / limit KP alei – ilu kompletatorów może mieć tę aleję">
+                          <span className={here.length >= kpLim(a) ? 'warning-text' : 'muted'}>KP {here.length}/</span>
+                          <select value={kpLim(a)} onChange={(ev) => setAisleLimits([a], { kp: Number(ev.target.value) })}>
+                            {LIMIT_KP.map((n) => (
+                              <option key={n} value={n} disabled={n < here.length}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </span>
+                        <span className="limit" onClick={(ev) => ev.stopPropagation()} title="Limit RT alei – ile reach trucków naraz z uzupełnianiem i pełnymi paletami. Wszystkich wózków naraz w alei: limit KP + limit RT.">
+                          <span className="muted">RT</span>
+                          <select value={rtLim(a)} onChange={(ev) => setAisleLimits([a], { rt: Number(ev.target.value) })}>
+                            {LIMIT_RT.map((n) => (
+                              <option key={n} value={n}>
+                                {n}
+                              </option>
+                            ))}
+                          </select>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="picking-col">
+          <div className="picking-toolbar">
+            <span>
+              KP z człowiekiem: <strong>{staffed.length}</strong>
+            </span>
+            <span className="muted">Sortuj:</span>
+            {SORTS.map((o) => (
+              <button
+                key={o.id}
+                type="button"
+                aria-pressed={kpSort === o.id}
+                className={kpSort === o.id ? 'is-active' : undefined}
+                title={`${o.title} Drugi klik odwraca kierunek. Kolejność ustala się przy kliknięciu.`}
+                onClick={() => {
+                  const flip = kpSort === o.id ? !kpFlipped : false;
+                  sortKps(o.id, sortedIds(o.id, flip), flip);
+                }}
+              >
+                {o.label}
+                {kpSort === o.id && (kpFlipped ? ' ▲' : ' ▼')}
+              </button>
+            ))}
+          </div>
+          <div className="picking-scroll">
+            {ordered.map((e) => {
+              const w = e.operatorId ? workers.get(e.operatorId) : undefined;
+              const tempo = w ? Math.round(tempoOn(w, 'KP') * 100) : null;
+              const mine = aislesOf(e);
+              const st = statusOf(e);
+              const work = workOf(e);
+              const canGive = !!e.operatorId && selected.some((a) => !mine.includes(a));
+              const canTake = selected.some((a) => mine.includes(a));
+              return (
+                <div key={e.id} className={`kp-card${st.alarm ? ' is-alarm' : mine.length && e.operatorId ? ' is-working' : ''}`}>
+                  <div className="row one-line">
+                    <strong>{e.id}</strong>
+                    <span className="one-line">{w ? w.name : <span className="muted">bez człowieka</span>}</span>
+                    <span className="gap" />
+                    {tempo !== null && (
+                      <span className={tempo < 85 ? 'warning-text' : 'muted'} title="Tempo na wózku KP (wprawa)">
+                        wprawa {tempo}%
+                      </span>
+                    )}
+                    <span title="Praca jego alej, podzielona między przypisanych">{work > 0 ? `praca ${minutes(work)}` : <span className="muted">praca 0 min</span>}</span>
+                  </div>
+                  <div className="row one-line muted">
+                    <span className="one-line">{mine.length ? `${mine.length > 1 ? 'aleje' : 'aleja'} ${describeAisles(mine)}` : 'bez alej'}</span>
+                  </div>
+                  <div className={`row one-line${st.alarm ? ' warning-text' : ' muted'}`}>{st.text}</div>
+                  <div className="kp-actions">
+                    <button type="button" disabled={!canGive} onClick={() => giveSelected(e)} title="Przypisz mu zaznaczone aleje (pełne pomija)">
+                      Przypisz
+                    </button>
+                    <button type="button" disabled={!canTake} onClick={() => takeSelected(e)} title="Zabierz mu zaznaczone aleje (inne zostają); dokończy bieżącą część palety">
+                      Zabierz
+                    </button>
+                    <button type="button" disabled={mine.length === 0} onClick={() => setSelectedAisles(mine)} title="Zaznacz na liście aleje przypisane temu KP – np. żeby dać te same aleje komuś jeszcze">
+                      Zaznacz przypisane
+                    </button>
+                    <button type="button" disabled={mine.length === 0} onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich alej: dokończy bieżącą część palety i zjedzie na postój">
+                      Odwołaj
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        followVehicle(e.id);
+                        setOpen(false);
+                      }}
+                      title="Zamknij tablet i jedź kamerą za wózkiem"
+                    >
+                      📍
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

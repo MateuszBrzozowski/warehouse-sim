@@ -4,6 +4,7 @@ import { dateAt, formatClock, formatDateWithWeekday, readClock, shiftAt } from '
 import type { Shift } from '../sim/model/types';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
+import { useTabletStore } from '../store/tabletStore';
 import './ClockPanel.css';
 
 const SHIFT_LABELS: Record<Shift, string> = {
@@ -17,6 +18,7 @@ export function ClockPanel() {
   const togglePause = useSimStore((s) => s.togglePause);
   const setSpeed = useSimStore((s) => s.setSpeed);
   const setPanelTab = useSelectionStore((s) => s.setPanelTab);
+  const toggleTablet = useTabletStore((s) => s.toggle);
 
   // Spacja = pauza, jak w większości symulatorów; 1–5 = prędkości po kolei (x1, x5, x10, x30, x60).
   useEffect(() => {
@@ -74,6 +76,10 @@ export function ClockPanel() {
           </button>
         ))}
       </div>
+
+      <button type="button" className="clock-tablet" onClick={toggleTablet} title="Tablet kierownika (T)">
+        📱 Tablet
+      </button>
 
       <button
         type="button"

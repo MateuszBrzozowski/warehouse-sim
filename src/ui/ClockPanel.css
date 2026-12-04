@@ -67,6 +67,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+.clock-tablet,
 .clock-balance {
   padding: 4px 10px;
   border: 1px solid var(--border);
@@ -84,5 +85,14 @@
 }
 
 .clock-balance:hover {
+  border-color: var(--accent);
+}
+
+.clock-tablet {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.clock-tablet:hover {
   border-color: var(--accent);
 }

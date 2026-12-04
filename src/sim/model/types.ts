@@ -767,6 +767,8 @@ export interface WorldState {
   gateMode?: GateMode;
   /** Procesy przejęte przez gracza (paleciaki, kontrola, biuro); brak = automat. */
   manual?: ManualControl;
+  /** Limity alej ustawione przez gracza (4.12): KP przypisanych i RT z pracą naraz; brak = domyślne. */
+  aisleLimits?: Record<string, AisleLimit>;
   /** Zamknięte doki przyjęć – nie dostają nowych TIR-ów. */
   closedDocks: Id[];
   /** Ruch w hali: kto trzyma który odcinek i kto czeka (traffic/claims.ts). Tworzony przy pierwszym kroku. */
@@ -787,4 +789,10 @@ export interface WorldState {
   candidatesDay?: number;
   /** Ekonomia: księgi dni (economy/ledger.ts). Brak = jeszcze nic nie zaksięgowano. */
   economy?: Economy;
+}
+
+/** Limit alei (4.12): ilu KP może mieć ją przypisaną i ile RT naraz ma w niej uzupełnianie albo pełną paletę. */
+export interface AisleLimit {
+  kp?: number;
+  rt?: number;
 }

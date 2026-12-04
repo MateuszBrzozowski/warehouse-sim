@@ -630,6 +630,15 @@ Czwarty proces przejmowany przez gracza. Propozycje spisał Claude, użytkownik 
 - **Podstrefa dołożona w trakcie palety (2.12):** KP sprawdza ponownie po swojej części, aż do odstawienia palety. Gdy następna część jest teraz w jego podstrefach, zwalnia zarezerwowane P&D i dokleja ją (`rejoinLegs`). Zdjęta podstrefa: to, co już doklejone, kończy.
 - **Zaczęte palety przed nowymi (2.12):** kolejka KP: „na początek”, dobrania, cut-off, potem część z P&D przed nową paletą, a między P&D – dłużej czekająca (`comparePickTasks`). Wcześniej przy tej samej trasie wygrywała nowa paleta (starsze zadanie), a P&D się zapychały.
 
+### Tablet kierownika i aplikacja „Kompletacja” (4.12, pomysł użytkownika)
+
+- **Tablet:** przycisk „📱 Tablet” przy zegarze albo klawisz `T`. Wjeżdża od dołu na pierwszy plan (ok. 0,3 s), mapa pod nim ciemnieje. Zamyka się przez `Esc`, klik obok albo przycisk home. **Otwarcie zawsze zwalnia czas do x1** (decyzje spokojnie). W środku pasek aplikacji – tu stopniowo przenosimy rzeczy z bocznego paska (za ciasno). Treść liczy się tylko przy otwartym tablecie. Pliki: `ui/Tablet.tsx`, `store/tabletStore.ts`.
+- **Aplikacja „Kompletacja”** (`ui/PickingApp.tsx`), dwie kolumny przewijane osobno:
+  - **Aleje** pod grupami (dawne podstrefy): palety, przystanki, czas (z mierzonym tempem grupy), P&D, kto przypisany, limit KP i RT. Aleja z pracą bez nikogo – czerwona „nikt nie przypisany”; nad kolumnami „Bez nikogo: N alej (…)”. Zaznaczanie: klik, Shift+klik – zakres w widocznej kolejności, nagłówek – cała grupa.
+  - **Kompletatorzy:** wprawa na KP, suma pracy (praca alej dzielona między przypisanych), aleje, co robi. Przyciski: **Przypisz** (zaznaczone aleje; pełne pomija; po przypisaniu zaznaczenie się czyści), **Zabierz** (zaznaczone, inne zostają), **Zaznacz przypisane**, **Odwołaj**, 📍 (kamera za wózkiem).
+  - **Sortowanie** alej (kolejność / czas / palety / przystanki – w grupach, grupy według sumy) i KP (numer / wprawa / praca). Drugi klik odwraca kierunek (▼/▲). Kolejność zamrożona przy kliknięciu, żeby nic nie skakało.
+- **Limity alej (`World.aisleLimits`, `setAisleLimits`):** limit KP 0–5 (domyślnie 3) – ilu KP może mieć aleję przypisaną; nie da się zejść poniżej liczby przypisanych (aleja pominięta z komunikatem). Limit RT 0–2 (domyślnie 1) – ile reach trucków naraz z uzupełnianiem i pełną paletą. **Wszystkich wózków z pracą w alei naraz: limit KP + limit RT** (decyzja użytkownika; wcześniej stałe 3) – za dużo to korek na ryzyko gracza. Ustawiane przy alei albo hurtem dla zaznaczonych. Rozlokowanie dalej bez limitu, przeniesienie RT – 2. Próba 3 h na 4 seedach: bez zatorów, przepustowość jak wcześniej.
+
 ## Plan budowy etapami
 
 Buduj od jednej palety jadącej przez magazyn do pełnej doby pracy. Każdy etap kończy się czymś, co widać na ekranie.

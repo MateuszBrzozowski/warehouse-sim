@@ -8,7 +8,7 @@ import type { ForecastDay, OrderSummary, ProductProblem, SimCommand, SimEvent, S
 import { FORECAST_DAYS, forecastCartons, isShippingDay } from './worldgen/contract';
 import { readClock } from './time';
 import { noStockOf } from './wms/allocation';
-import { setPickZone } from './wms/pickZones';
+import { describeAisles, setAisleLimits, setPickZone } from './wms/pickZones';
 import { pickForecast, type PickForecast } from './wms/pickForecast';
 import { createDemoSystem } from './systems/demo';
 import { createEconomySystem, economySummary } from './economy/ledger';
@@ -101,6 +101,7 @@ function snapshot(e: Engine): SimSnapshot {
     trafficScale: e.world.trafficScale ?? 1,
     gateMode: gateModeOf(e.world),
     manual: e.world.manual ?? {},
+    aisleLimits: e.world.aisleLimits ?? {},
     overtaking: overtakingEnabled(e.world),
     closedDocks: e.world.closedDocks,
     waves: Object.values(e.world.waves),
@@ -433,6 +434,13 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       if (!engine) break;
       const result = setPickZone(engine.world, cmd.vehicleId, cmd.zone);
       if (!result.ok) send({ type: 'notice', level: 'error', text: result.reason });
+      break;
+    }
+    case 'setAisleLimits': {
+      if (!engine) break;
+      const result = setAisleLimits(engine.world, cmd.aisles, { kp: cmd.kp, rt: cmd.rt });
+      if (!result.ok) send({ type: 'notice', level: 'error', text: result.reason });
+      else if (result.skipped.length) send({ type: 'notice', level: 'error', text: `Pominięte ${describeAisles(result.skipped)}: przypisanych KP jest więcej niż nowy limit – najpierw komuś zabierz.` });
       break;
     }
     case 'setVehicleRoles': {

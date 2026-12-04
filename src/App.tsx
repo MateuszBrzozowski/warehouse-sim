@@ -1,6 +1,7 @@
 import { ClockPanel } from './ui/ClockPanel';
 import { HallView } from './ui/HallView';
 import { LocationPanel } from './ui/LocationPanel';
+import { Tablet } from './ui/Tablet';
 import { Toast } from './ui/Toast';
 
 function App() {
@@ -11,6 +12,7 @@ function App() {
         <HallView />
         <LocationPanel />
       </main>
+      <Tablet />
       <Toast />
     </div>
   );

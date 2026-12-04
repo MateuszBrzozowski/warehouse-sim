@@ -21,3 +21,21 @@ export function handoverIds(layout: Layout, locations: Record<Id, Location>): Ma
   }
   return map;
 }
+
+const byAisleCache = new WeakMap<Layout, Map<string, Id[]>>();
+
+/** Identyfikatory lokacji P&D przy każdej alei („A-07” → P&D alei A-07). */
+export function handoverIdsByAisle(layout: Layout, locations: Record<Id, Location>): Map<string, Id[]> {
+  let map = byAisleCache.get(layout);
+  if (!map) {
+    map = new Map();
+    for (const l of Object.values(locations)) {
+      if (l.type !== 'handover') continue;
+      const key = aisleKey(l.zone.slice(1), l.aisle);
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(l.id);
+    }
+    byAisleCache.set(layout, map);
+  }
+  return map;
+}

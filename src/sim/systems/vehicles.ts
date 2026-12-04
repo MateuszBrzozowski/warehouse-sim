@@ -38,7 +38,7 @@ import { formatBayId } from '../worldgen/address';
 import { cancelTask, createNextLeg, openTasks, refillsPickFace } from './tasks';
 import type { CommandResult } from './yard';
 import { doesTask, rolesFor } from '../wms/roles';
-import { freeHandoverFor, legsToAbsorb, legWorkSeconds, pickerFits, stopAisle, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
+import { freeHandoverFor, legsToAbsorb, legWorkSeconds, pickerFits, rtLimit, stopAisle, vehicleLimit, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
 import { noticeIdlePickers, orderPickTasks, updatePickZones } from './pickManual';
 import { heldByRoutePause } from './outbound';
 import { markPickStart, recordPickPace } from '../wms/pickForecast';
@@ -176,15 +176,16 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   };
   for (const t of Object.values(world.tasks)) if (t.status === 'inProgress') mark(t);
   const load = (t: Task) => (t.requires.equipment === 'reachTruck' ? Math.max(0, ...taskAisles(world, t).map((k) => busy.get(k) ?? 0)) : 0);
-  const full = (t: Task) => taskAisles(world, t).some((k) => (busyAll.get(k) ?? 0) >= MAX_VEHICLES_PER_AISLE);
-  // Limit reach trucków w alei: uzupełnianie i pełna paleta – 1 (2.12, zasada użytkownika), przeniesienie – 2.
-  const rtCap = (t: Task) => (isReplenishWork(t) ? MAX_REPLENISH_PER_AISLE : MAX_PER_AISLE);
+  const fullAisle = (t: Task) => taskAisles(world, t).find((k) => (busyAll.get(k) ?? 0) >= vehicleLimit(world, k));
+  // Limit reach trucków w alei: uzupełnianie i pełna paleta – limit RT alei (domyślnie 1), przeniesienie – 2.
+  const rtCap = (t: Task, k: string) => (isReplenishWork(t) ? rtLimit(world, k) : MAX_PER_AISLE);
+  const rtFullAisle = (t: Task) => (t.requires.equipment === 'reachTruck' ? taskAisles(world, t).find((k) => (busy.get(k) ?? 0) >= rtCap(t, k)) : undefined);
   const fullReason = (t: Task) => {
-    const k = taskAisles(world, t).find((x) => (busyAll.get(x) ?? 0) >= MAX_VEHICLES_PER_AISLE)!;
+    const k = fullAisle(t)!;
     return `aleja ${k} pełna (${(who.get(k) ?? []).join(', ')})`;
   };
   const rtReason = (t: Task) => {
-    const k = taskAisles(world, t).find((x) => (busy.get(x) ?? 0) >= rtCap(t))!;
+    const k = rtFullAisle(t)!;
     const rts = (who.get(k) ?? []).filter((id) => world.equipment[id]?.type === 'reachTruck');
     return `w alei ${k} pracuje już ${rts.join(', ') || 'reach truck'}`;
   };
@@ -205,11 +206,11 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
     if (task.status !== 'open') continue;
     // Rozlokowanie (2.12, zasada użytkownika) nie ma limitu alei: ani reach trucków, ani wózków w ogóle.
     if (task.type !== 'putaway') {
-      if (load(task) >= rtCap(task)) {
+      if (rtFullAisle(task)) {
         blocked.push({ task, reason: rtReason(task) });
         continue;
       }
-      if (full(task)) {
+      if (fullAisle(task)) {
         blocked.push({ task, reason: fullReason(task) });
         continue;
       }
@@ -411,15 +412,10 @@ function detour(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, bl
 
 /** Ile reach trucków naraz może mieć pracę w jednej wąskiej alei (jeden w środku, jeden w kolejce). */
 const MAX_PER_AISLE = 2;
-/** Uzupełnianie i pełna paleta na wysyłkę: jeden reach truck w alei (2.12, zasada użytkownika). */
-const MAX_REPLENISH_PER_AISLE = 1;
-
-/**
- * Ile wózków naraz (dowolnego typu) może mieć pracę w jednej wąskiej alei. Zadanie, które
- * wjechałoby do pełnej alei, czeka w kolejce. Chroni przed korkiem w kółko: aleje robocze
- * są jednokierunkowe, więc zapchane sąsiednie aleje z łącznikami tworzą zamknięte koło.
- */
-const MAX_VEHICLES_PER_AISLE = 3;
+// Uzupełnianie i pełna paleta: limit RT alei (domyślnie 1, 2.12), a wszystkie wózki z pracą
+// w alei naraz: limit KP + limit RT (4.12, limity alej gracza – `pickZones.ts`). Zadanie, które
+// wjechałoby do pełnej alei, czeka w kolejce. Chroni przed korkiem w kółko: aleje robocze są
+// jednokierunkowe, więc zapchane sąsiednie aleje z łącznikami tworzą zamknięte koło.
 
 /**
  * Wąskie aleje regałów, do których zadanie wjedzie (źródło, cel, przystanki kompletacji).

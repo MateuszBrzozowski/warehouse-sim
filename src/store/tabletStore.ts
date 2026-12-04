@@ -1,0 +1,74 @@
+// Tablet kierownika (4.12): okno na pierwszym planie z „aplikacjami” – tu stopniowo trafiają
+// rzeczy z bocznego paska. Czysto interfejsowy stan, symulacja o nim nie wie.
+
+import { create } from 'zustand';
+import { PICK_AISLES } from '../sim/wms/pickZones';
+
+export type TabletApp = 'picking';
+/** Sortowanie kompletatorów w tablecie: numer, wprawa (najlepsi na górze), praca (najmniej na górze). */
+export type KpSort = 'id' | 'skill' | 'work';
+/** Sortowanie alej: kolejność hali albo najwięcej czasu / palet / przystanków na górze. */
+export type AisleSort = 'hall' | 'work' | 'pallets' | 'stops';
+
+interface TabletStore {
+  open: boolean;
+  /** Ostatnio otwarta aplikacja – tablet wraca do niej po ponownym otwarciu. */
+  app: TabletApp;
+  /** Aleje zaznaczone w aplikacji „Kompletacja” (do przypisywania hurtem). Zostają po zamknięciu. */
+  selectedAisles: string[];
+  /** Ostatnio kliknięta aleja – początek zakresu przy Shift+klik. */
+  anchorAisle: string | null;
+  kpSort: KpSort;
+  /** Kolejność wózków ustalona przy kliknięciu sortowania (żeby karty nie skakały). */
+  kpOrder: string[];
+  /** Kierunek odwrócony (drugi klik w ten sam przycisk). */
+  kpFlipped: boolean;
+  sortKps: (by: KpSort, order: string[], flipped: boolean) => void;
+  aisleSort: AisleSort;
+  /** Kolejność alej ustalona przy kliknięciu sortowania (grupy w kolejności pierwszych alej). */
+  aisleOrder: string[];
+  aisleFlipped: boolean;
+  sortAisles: (by: AisleSort, order: string[], flipped: boolean) => void;
+  setOpen: (open: boolean) => void;
+  toggle: () => void;
+  openApp: (app: TabletApp) => void;
+  /** Klik w aleję: przełącza ją; z Shiftem zaznacza zakres od poprzednio klikniętej (w kolejności `visible`). */
+  clickAisle: (aisle: string, range: boolean, visible?: string[]) => void;
+  /** Ustawia albo zdejmuje zaznaczenie wielu alej naraz (grupa). */
+  markAisles: (aisles: string[], on: boolean) => void;
+  setSelectedAisles: (aisles: string[]) => void;
+}
+
+const ORDER = new Map(PICK_AISLES.map((k, i) => [k, i]));
+const sorted = (keys: Iterable<string>) => [...new Set(keys)].sort((a, b) => (ORDER.get(a) ?? 0) - (ORDER.get(b) ?? 0));
+
+export const useTabletStore = create<TabletStore>((set) => ({
+  open: false,
+  app: 'picking',
+  selectedAisles: [],
+  anchorAisle: null,
+  kpSort: 'id',
+  kpOrder: [],
+  kpFlipped: false,
+  sortKps: (kpSort, kpOrder, kpFlipped) => set({ kpSort, kpOrder, kpFlipped }),
+  aisleSort: 'hall',
+  aisleOrder: [],
+  aisleFlipped: false,
+  sortAisles: (aisleSort, aisleOrder, aisleFlipped) => set({ aisleSort, aisleOrder, aisleFlipped }),
+  setOpen: (open) => set({ open }),
+  toggle: () => set((s) => ({ open: !s.open })),
+  openApp: (app) => set({ app, open: true }),
+  clickAisle: (aisle, range, visible = PICK_AISLES) =>
+    set((s) => {
+      if (range && s.anchorAisle) {
+        const a = Math.max(0, visible.indexOf(s.anchorAisle));
+        const b = Math.max(0, visible.indexOf(aisle));
+        const span = visible.slice(Math.min(a, b), Math.max(a, b) + 1);
+        return { selectedAisles: sorted([...s.selectedAisles, ...span]), anchorAisle: aisle };
+      }
+      const on = s.selectedAisles.includes(aisle);
+      return { selectedAisles: on ? s.selectedAisles.filter((k) => k !== aisle) : sorted([...s.selectedAisles, aisle]), anchorAisle: aisle };
+    }),
+  markAisles: (aisles, on) => set((s) => ({ selectedAisles: on ? sorted([...s.selectedAisles, ...aisles]) : s.selectedAisles.filter((k) => !aisles.includes(k)) })),
+  setSelectedAisles: (aisles) => set({ selectedAisles: sorted(aisles), anchorAisle: null }),
+}));

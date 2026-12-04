@@ -66,6 +66,7 @@ interface SimStore {
   resumeUnload: (appointmentId: Id) => void;
   setVehicleRoles: (vehicleId: Id, roles: TaskType[]) => void;
   setPickZone: (vehicleId: Id, zone: string | null) => void;
+  setAisleLimits: (aisles: string[], limit: { kp?: number; rt?: number }) => void;
   releaseWave: (waveId: Id) => void;
   releaseRoute: (routeId: Id) => void;
   setRoutePaused: (routeId: Id, paused: boolean) => void;
@@ -132,6 +133,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
   resumeUnload: (appointmentId) => send({ type: 'resumeUnload', appointmentId }),
   setVehicleRoles: (vehicleId, roles) => send({ type: 'setVehicleRoles', vehicleId, roles }),
   setPickZone: (vehicleId, zone) => send({ type: 'setPickZone', vehicleId, zone }),
+  setAisleLimits: (aisles, limit) => send({ type: 'setAisleLimits', aisles, ...limit }),
   releaseWave: (waveId) => send({ type: 'releaseWave', waveId }),
   releaseRoute: (routeId) => send({ type: 'releaseRoute', routeId }),
   setRoutePaused: (routeId, paused) => send({ type: 'setRoutePaused', routeId, paused }),

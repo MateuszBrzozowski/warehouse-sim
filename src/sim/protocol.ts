@@ -6,7 +6,7 @@ import type { ReplenishItem } from './wms/replenishQueue';
 import type { DayKpi, DayMoney } from './economy/ledger';
 import type { GateTarget } from './systems/yard';
 import type { PaperworkPlace } from './systems/paperwork';
-import type { Candidate, DayBook, Equipment, GateMode, Id, ManualControl, InboundAppointment, Layout, Location, OrderStatus, Pallet, Permit, Route, Shift, SimTime, Sku, Task, TaskType, Wave, WaveKind, WaveMode, Worker } from './model/types';
+import type { AisleLimit, Candidate, DayBook, Equipment, GateMode, Id, ManualControl, InboundAppointment, Layout, Location, OrderStatus, Pallet, Permit, Route, Shift, SimTime, Sku, Task, TaskType, Wave, WaveKind, WaveMode, Worker } from './model/types';
 import type { Speed } from './engine';
 
 export type SimCommand =
@@ -41,6 +41,7 @@ export type SimCommand =
   | { type: 'resumeUnload'; appointmentId: Id }
   | { type: 'setVehicleRoles'; vehicleId: Id; roles: TaskType[] }
   | { type: 'setPickZone'; vehicleId: Id; zone: string | null }
+  | { type: 'setAisleLimits'; aisles: string[]; kp?: number; rt?: number }
   | { type: 'releaseWave'; waveId: Id }
   | { type: 'releaseRoute'; routeId: Id }
   | { type: 'setRoutePaused'; routeId: Id; paused: boolean }
@@ -148,6 +149,8 @@ export interface SimSnapshot {
   gateMode: GateMode;
   /** Procesy przejęte przez gracza (etap 10a). */
   manual: ManualControl;
+  /** Limity alej ustawione przez gracza (brak wpisu = domyślne). */
+  aisleLimits: Record<string, AisleLimit>;
   /** Omijanie stojących wózków lewym pasem (przełącznik gracza). */
   overtaking: boolean;
   /** Zamknięte doki przyjęć. */

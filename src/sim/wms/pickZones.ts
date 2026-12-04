@@ -42,6 +42,18 @@ export const PICK_SUBZONE_IDS = PICK_SUBZONES.map((s) => s.id);
 
 /** Najwięcej kompletatorów przypisanych do jednej alei (domyślny limit KP alei). */
 export const AISLE_PICKER_LIMIT = 3;
+/** Domyślny limit RT alei: uzupełnianie i pełna paleta – jeden reach truck naraz (2.12). */
+export const AISLE_RT_LIMIT = 1;
+/** Zakres selectów limitów alei w UI. */
+export const AISLE_KP_MAX = 5;
+export const AISLE_RT_MAX = 2;
+
+/** Limit KP alei: ilu kompletatorów może ją mieć przypisaną. */
+export const kpLimit = (world: WorldState, aisle: string): number => world.aisleLimits?.[aisle]?.kp ?? AISLE_PICKER_LIMIT;
+/** Limit RT alei: ile reach trucków naraz z uzupełnianiem albo pełną paletą. */
+export const rtLimit = (world: WorldState, aisle: string): number => world.aisleLimits?.[aisle]?.rt ?? AISLE_RT_LIMIT;
+/** Ile wózków naraz może mieć pracę w alei: limit KP + limit RT (4.12, decyzja gracza – za dużo = korek na jego ryzyko). */
+export const vehicleLimit = (world: WorldState, aisle: string): number => kpLimit(world, aisle) + rtLimit(world, aisle);
 
 /** Strefa adresowa stanowisk P&D strefy towaru: "PA-06-001-0-1" = P&D alei A-06, miejsce 1. */
 export const handoverZone = (zone: string): string => `P${zone}`;
@@ -291,12 +303,43 @@ export function setPickZone(world: WorldState, vehicleId: Id, target: string | n
   }
   if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
   const add = keys.filter((k) => !mine.includes(k));
-  const full = add.filter((k) => pickersInAisle(world, k, eq.id) >= AISLE_PICKER_LIMIT);
-  if (full.length) return { ok: false, reason: `W ${describeAisles(full)} jest już ${AISLE_PICKER_LIMIT} KP.` };
+  const full = add.filter((k) => pickersInAisle(world, k, eq.id) >= kpLimit(world, k));
+  if (full.length) return { ok: false, reason: `${describeAisles(full)}: komplet KP (limit alei).` };
   // Zmiana działa po bieżącej części palety (zadanie już wzięte kompletator dokończy).
   setAisles(eq, world.manual?.picking ? [...mine, ...add] : keys);
   eq.pickAislesManual = true;
   return { ok: true };
+}
+
+/**
+ * Gracz ustawia limity alej (hurtem). Limitu KP nie da się zejść poniżej liczby już przypisanych –
+ * takie aleje są pomijane i wymienione w `skipped`.
+ */
+export function setAisleLimits(world: WorldState, aisles: string[], limit: { kp?: number; rt?: number }): { ok: true; skipped: string[] } | { ok: false; reason: string } {
+  const keys = aisles.filter((k) => AISLE_ORDER.has(k));
+  if (keys.length === 0) return { ok: false, reason: 'Nie ma takich alej.' };
+  if (limit.kp !== undefined && !(Number.isInteger(limit.kp) && limit.kp >= 0 && limit.kp <= AISLE_KP_MAX)) return { ok: false, reason: `Limit KP: od 0 do ${AISLE_KP_MAX}.` };
+  if (limit.rt !== undefined && !(Number.isInteger(limit.rt) && limit.rt >= 0 && limit.rt <= AISLE_RT_MAX)) return { ok: false, reason: `Limit RT: od 0 do ${AISLE_RT_MAX}.` };
+  const skipped: string[] = [];
+  const all = (world.aisleLimits ??= {});
+  for (const k of keys) {
+    const cur = { ...all[k] };
+    if (limit.kp !== undefined) {
+      if (limit.kp < pickersInAisle(world, k)) {
+        skipped.push(k);
+        continue;
+      }
+      if (limit.kp === AISLE_PICKER_LIMIT) delete cur.kp;
+      else cur.kp = limit.kp;
+    }
+    if (limit.rt !== undefined) {
+      if (limit.rt === AISLE_RT_LIMIT) delete cur.rt;
+      else cur.rt = limit.rt;
+    }
+    if (cur.kp === undefined && cur.rt === undefined) delete all[k];
+    else all[k] = cur;
+  }
+  return { ok: true, skipped };
 }
 
 // --- Automat ---
