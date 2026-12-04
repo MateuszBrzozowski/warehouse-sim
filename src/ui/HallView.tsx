@@ -10,7 +10,6 @@ import { useWorldIndex } from '../store/worldIndex';
 import { aislesOf, groupAisles, PICK_AISLES } from '../sim/wms/pickZones';
 import { handoverIds } from './handovers';
 import { routeDockStages } from './routeDockStage';
-import { OfficePopup } from './OfficePopup';
 import { showTruckInTablet } from './truckLinks';
 import { VehicleCard } from './VehicleCard';
 import './HallView.css';
@@ -63,7 +62,6 @@ export function HallView() {
     const renderer = new HallRenderer({
       onBayClick: (bayId) => {
         const sel = useSelectionStore.getState();
-        sel.closeOfficePopup();
         // W trybie przenoszenia klik w puste miejsce nie gubi wybranej palety.
         if (bayId || !sel.moveSourcePalletId) sel.selectBay(bayId);
         sel.selectVehicle(null);
@@ -77,7 +75,8 @@ export function HallView() {
       // Klik w dok: okienko z tym, co „Plac” ma dla tego doku (bez przełączania zakładki).
       onDockClick: (id) => useTabletStore.getState().showDock(id),
       // Klik w „Biuro i socjal”: okienko z kolejką dokumentów (to samo co zakładka „Biuro”).
-      onOfficeClick: (x, y) => useSelectionStore.getState().openOfficePopup(x, y),
+      // Klik w „Biuro i socjal”: tablet na zakładce „Biuro” (4.12, bez okienka na mapie).
+      onOfficeClick: () => useTabletStore.getState().openApp('office'),
     });
     rendererRef.current = renderer;
     void renderer.mount(containerRef.current!);
@@ -330,7 +329,6 @@ export function HallView() {
         <li className="hint">Kółko: zoom · przytrzymaj kółko: przesuń · klik: zaznacz · klik w wózek: kamera za nim</li>
       </ul>
 
-      <OfficePopup />
       <VehicleCard />
     </div>
   );

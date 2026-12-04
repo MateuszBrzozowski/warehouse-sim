@@ -375,7 +375,7 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
       const w = engine.world;
       const result =
         cmd.type === 'setReplenishing'
-          ? setReplenishing(w, cmd.vehicleId, cmd.zones)
+          ? setReplenishing(w, cmd.vehicleId, cmd.aisles, cmd.work)
           : cmd.type === 'replenishNow'
             ? replenishNow(w, cmd.taskId, cmd.vehicleId)
             : cmd.type === 'bumpReplenish'

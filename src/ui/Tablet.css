@@ -450,3 +450,296 @@
   border-left: 4px solid #e0892b;
   background: color-mix(in srgb, #e0892b 12%, var(--panel));
 }
+
+/* --- Zakładka „Biuro”: kolejka dokumentów i czekające na zlecenie obok siebie --- */
+
+.tablet-app-body:has(> .office-app) {
+  overflow: hidden;
+}
+
+.office-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.office-app .office-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+}
+
+.office-app .office-col {
+  min-height: 0;
+  padding: 0 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.office-app .office-col > .office-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0 -10px 6px;
+  padding: 10px 12px 6px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+/* --- Zakładka „Przyjęcia”: lista dostaw dnia i szczegóły wybranej --- */
+
+.tablet-app-body:has(> .inbound-app) {
+  overflow: hidden;
+}
+
+.inbound-app {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+  min-height: 0;
+}
+
+.inbound-app .inbound-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.inbound-app .summary-line {
+  margin: 0;
+}
+
+.inbound-app .plan-box {
+  margin: 0;
+}
+
+.inbound-app .inbound-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.inbound-app .inbound-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel);
+  overflow: hidden;
+}
+
+.inbound-app .inbound-filters {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.inbound-app .inbound-filters button {
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.inbound-app .inbound-filters button.is-active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.inbound-app .inbound-filters button.is-active .muted {
+  color: #fff;
+  opacity: 0.8;
+}
+
+.inbound-app .in-row {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) 46px 62px minmax(0, 1.6fr) 120px;
+  align-items: center;
+  gap: 10px;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.inbound-app .inbound-head {
+  height: 24px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0 20px 0 14px;
+}
+
+.inbound-app .inbound-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 4px 6px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.inbound-app .inbound-scroll .in-row {
+  margin-top: 3px;
+  border: 1px solid transparent;
+  border-left: 4px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.inbound-app .inbound-scroll .in-row:hover {
+  border-color: var(--border);
+}
+
+.inbound-app .in-row.is-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* Pasek z lewej mówi, na jakim etapie jest dostawa. */
+.inbound-app .in-row.is-planned {
+  border-left-color: var(--border);
+}
+
+.inbound-app .in-row.is-yard {
+  border-left-color: #d9a400;
+}
+
+.inbound-app .in-row.is-atDock,
+.inbound-app .in-row.is-unloading {
+  border-left-color: #3f8fd9;
+}
+
+.inbound-app .in-row.is-checked {
+  border-left-color: #8e6bd8;
+}
+
+.inbound-app .in-row.is-closed {
+  border-left-color: #3fa66b;
+  color: var(--muted);
+}
+
+.inbound-app .in-row.is-flash {
+  animation: dock-flash 1.2s ease-out 1;
+}
+
+.inbound-app .in-progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.inbound-app .in-track {
+  position: relative;
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  overflow: hidden;
+}
+
+.inbound-app .in-track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+}
+
+.inbound-app .in-track .is-unloaded {
+  background: color-mix(in srgb, #3f8fd9 45%, transparent);
+}
+
+.inbound-app .in-track .is-checked {
+  background: #3f8fd9;
+}
+
+.inbound-app .in-track .is-stored {
+  background: #3fa66b;
+}
+
+.inbound-app .in-progress b {
+  min-width: 42px;
+  text-align: right;
+}
+
+.inbound-app .inbound-detail {
+  padding: 12px 14px;
+  overflow-y: auto;
+}
+
+.inbound-app .inbound-detail-body .row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inbound-app .inbound-stage {
+  margin: 8px 0 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.inbound-app .inbound-detail-body p {
+  margin: 4px 0;
+}
+
+.inbound-app .inbound-detail-body .bars {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
+}
+
+.inbound-app .inbound-detail-body h5 {
+  margin: 12px 0 4px;
+}
+
+.inbound-app .inbound-goods {
+  width: 100%;
+  font-size: 13px;
+  border-collapse: collapse;
+}
+
+.inbound-app .inbound-goods td {
+  padding: 2px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.inbound-app .inbound-goods .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.inbound-app .inbound-pallets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  columns: 2;
+}
+
+.inbound-app .inbound-detail-body .bar {
+  gap: 10px;
+}
+
+.inbound-app .inbound-detail-body .track {
+  width: 220px;
+  height: 8px;
+  border-radius: 4px;
+}

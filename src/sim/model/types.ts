@@ -495,6 +495,9 @@ export interface Motion {
   phases: MotionPhase[];
 }
 
+/** Rodzaj pracy RT z kolejki uzupełnień: uzupełnianie półek albo pełna paleta na pole trasy. */
+export type ReplenishWork = 'replenish' | 'fullPallet';
+
 export interface Equipment {
   id: Id;
   type: EquipmentType;
@@ -531,11 +534,12 @@ export interface Equipment {
   putawayAppointmentId?: Id | null;
   /** Dlaczego wolny wózek stoi (2.12): np. „aleja A-03 pełna (KP-04, RT-02)”, „brak pracy”. Liczone przy przydziale zadań. */
   idleReason?: string | null;
-  /** Reach truck: rola „uzupełniaj” od gracza (etap 10c) i strefy, które obsługuje (A, B, C – dowolny zestaw). */
+  /** Reach truck: robota od gracza (4.12, zakładka „Wózki RT”) – rodzaje pracy i aleje (pusta lista = cała hala). */
   replenishing?: boolean;
-  replenishZones?: string[];
-  /** Strefy uzupełniania, do których wózek wróci po rozlokowaniu dostawy (gracz pożyczył go z uzupełniania). */
-  replenishZonesSaved?: string[];
+  replenishWork?: ReplenishWork[];
+  replenishAisles?: string[];
+  /** Robota, do której wózek wróci po rozlokowaniu dostawy (gracz pożyczył go z uzupełniania). */
+  replenishSaved?: { work: ReplenishWork[]; aisles: string[] } | null;
   /** Reach truck i paleciak: rodzaje zadań, które wykonuje (brak = wszystkie). */
   roles?: TaskType[];
   /** Wózek kompletacyjny: aleje kompletacji ("A-07", wms/pickZones.ts); brak = nie kompletuje. */

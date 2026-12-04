@@ -17,7 +17,7 @@ import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { truckPlate } from '../sim/plates';
 import { noPalletTruckFor, noReplenish } from '../sim/wms/roles';
-import { Bar, type BarTone } from './InboundTab';
+import { Bar, type BarTone } from './Bar';
 
 const hhmm = (t: number) => formatClock(t).slice(0, 5);
 

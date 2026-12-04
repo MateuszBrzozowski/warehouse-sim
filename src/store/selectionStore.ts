@@ -5,9 +5,10 @@ import { create } from 'zustand';
 import type { Id } from '../sim/model/types';
 import { formatAddress, formatBayId, isLocationAddress, parseAddress } from '../sim/worldgen/address';
 import { useSimStore } from './simStore';
+import { useTabletStore } from './tabletStore';
 
 export type GoToResult = 'ok' | 'invalid' | 'notFound';
-export type PanelTab = 'location' | 'sku' | 'reach' | 'office' | 'inbound' | 'outbound' | 'people' | 'results';
+export type PanelTab = 'location' | 'sku' | 'outbound' | 'people' | 'results';
 
 /** Prośba o wycentrowanie widoku; seq rośnie, żeby ponowne „Idź do” też działało. */
 export type FocusRequest = { seq: number } & ({ bayId: Id } | { x: number; y: number });
@@ -17,10 +18,6 @@ export type CameraRequest = { seq: number } & ({ kind: 'fit' } | { kind: 'follow
 
 interface SelectionStore {
   panelTab: PanelTab;
-  /** Okienko biura na planie (klik w „Biuro i socjal”). */
-  officePopup: { x: number; y: number } | null;
-  openOfficePopup: (x: number, y: number) => void;
-  closeOfficePopup: () => void;
   selectedBayId: Id | null;
   selectedLocationId: Id | null;
   selectedSkuId: Id | null;
@@ -63,9 +60,6 @@ interface SelectionStore {
 
 export const useSelectionStore = create<SelectionStore>((set, get) => ({
   panelTab: 'location',
-  officePopup: null,
-  openOfficePopup: (x, y) => set({ officePopup: { x, y } }),
-  closeOfficePopup: () => set({ officePopup: null }),
   selectedBayId: null,
   selectedLocationId: null,
   selectedSkuId: null,
@@ -83,7 +77,8 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
     const isRoute = useSimStore.getState().routes.some((r) => r.id === truckId);
     const seq = (get().scrollRequest?.seq ?? 0) + 1;
     if (isRoute) set({ selectedRouteId: truckId, panelTab: 'outbound', scrollRequest: { elementId: `route-${truckId}`, seq } });
-    else set({ selectedAppointmentId: truckId, panelTab: 'inbound', scrollRequest: { elementId: `appt-${truckId}`, seq } });
+    // Dostawy są w tablecie („Przyjęcia”, 4.12).
+    else useTabletStore.getState().showInbound(truckId);
   },
 
   setPanelTab: (tab) => set({ panelTab: tab }),
@@ -98,7 +93,7 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
 
 
   selectAppointment: (appointmentId) =>
-    set(appointmentId ? { selectedAppointmentId: appointmentId, panelTab: 'inbound' } : { selectedAppointmentId: null }),
+    set({ selectedAppointmentId: appointmentId }),
 
   selectRoute: (routeId) => set(routeId ? { selectedRouteId: routeId, panelTab: 'outbound' } : { selectedRouteId: null }),
 

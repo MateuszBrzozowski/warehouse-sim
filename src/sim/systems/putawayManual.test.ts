@@ -77,33 +77,37 @@ describe('rozlokowanie ręcznie', () => {
     }
   });
 
-  it('wózek pożyczony z uzupełniania wraca do swoich stref po dostawie i po „Odwołaj”', () => {
+  it('wózek pożyczony z uzupełniania wraca do swojej roboty po dostawie i po „Odwołaj”', () => {
+    const W = ['replenish', 'fullPallet'] as const;
     const { world, engine, a } = checkedDelivery(2);
     const rt = reachTrucks(world)[0];
-    expect(setReplenishing(world, rt, ['A', 'B'])).toEqual({ ok: true });
+    expect(setReplenishing(world, rt, ['A-01', 'A-02'], [...W])).toEqual({ ok: true });
     startPutaway(world, a.id, rt);
     const eq = world.equipment[rt];
     expect(eq.replenishing).toBe(false);
-    expect(eq.replenishZonesSaved).toEqual(['A', 'B']);
+    expect(eq.replenishSaved).toEqual({ work: [...W], aisles: ['A-01', 'A-02'] });
     runUntil(engine, () => !eq.putawayAppointmentId, 3600);
     expect(eq.replenishing).toBe(true);
-    expect(eq.replenishZones).toEqual(['A', 'B']);
+    expect(eq.replenishAisles).toEqual(['A-01', 'A-02']);
 
-    // „Odwołaj” w trakcie: pierwsze – wraca do stref, drugie (już uzupełnia) – na postój.
+    // „Odwołaj” w trakcie: pierwsze – wraca do roboty, drugie (już uzupełnia) – na postój.
     const { world: w2, a: a2 } = checkedDelivery(2);
     const rt2 = reachTrucks(w2)[0];
-    setReplenishing(w2, rt2, ['C']);
+    setReplenishing(w2, rt2, ['C-01'], ['replenish']);
     startPutaway(w2, a2.id, rt2);
-    expect(setReplenishing(w2, rt2, [])).toEqual({ ok: true });
-    expect(w2.equipment[rt2].replenishZones).toEqual(['C']);
+    // Zmiana w trakcie rozlokowania trafia do roboty „na potem” – rozlokowania nie przerywa.
+    setReplenishing(w2, rt2, ['C-02'], ['replenish']);
+    expect(w2.equipment[rt2].putawayAppointmentId).toBe(a2.id);
+    expect(setReplenishing(w2, rt2, [], [])).toEqual({ ok: true });
+    expect(w2.equipment[rt2].replenishAisles).toEqual(['C-02']);
     expect(w2.equipment[rt2].replenishing).toBe(true);
-    setReplenishing(w2, rt2, []);
+    setReplenishing(w2, rt2, [], []);
     expect(w2.equipment[rt2].replenishing).toBe(false);
-    // Odwołanie z „Placu” (✕ przy rozlokowaniu) też odsyła do stref.
-    setReplenishing(w2, rt2, ['A']);
+    // Odwołanie z Doków (✕ przy rozlokowaniu) też odsyła do roboty.
+    setReplenishing(w2, rt2, ['A-05'], ['replenish']);
     startPutaway(w2, a2.id, rt2);
     stopPutaway(w2, rt2);
-    expect(w2.equipment[rt2].replenishZones).toEqual(['A']);
+    expect(w2.equipment[rt2].replenishAisles).toEqual(['A-05']);
   });
 
   it('„zwolnij”: wózek przestaje brać palety tej dostawy', () => {

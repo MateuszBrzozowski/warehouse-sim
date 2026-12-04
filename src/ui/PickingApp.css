@@ -285,3 +285,188 @@
   border-color: #c0392b;
   background: color-mix(in srgb, #c0392b 22%, transparent);
 }
+
+/* --- Zakładka „Wózki RT” (te same kolumny i karty co Kompletacja) --- */
+
+.aisle-row.rt-aisle-row {
+  grid-template-columns: 18px 46px 64px 64px 58px 80px minmax(0, 1fr) 44px 56px;
+}
+
+.rt-queue-list {
+  height: 236px;
+  padding: 2px 10px 6px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.rt-queue-list p {
+  margin: 4px 2px;
+}
+
+.rt-queue-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: 3px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: var(--bg);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.rt-queue-row .row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 22px;
+}
+
+.rt-queue-row:hover {
+  border-color: var(--accent);
+}
+
+.rt-queue-row.repl-urgent {
+  border-left-color: #e0574a;
+}
+
+.rt-queue-row.repl-field {
+  border-left-color: #e08a2c;
+}
+
+.rt-queue-row.repl-wave {
+  border-left-color: #3f8fd9;
+}
+
+.rt-queue-row.repl-stock {
+  border-left-color: var(--muted);
+}
+
+.rt-queue-row.is-held {
+  opacity: 0.55;
+}
+
+.rt-queue-row.is-alarm {
+  border-color: #c0392b;
+  background: color-mix(in srgb, #c0392b 22%, transparent);
+}
+
+.rt-kind {
+  width: 64px;
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.rt-queue-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: default;
+}
+
+.picking-app .rt-queue-actions button {
+  padding: 0 7px;
+}
+
+.picking-app .link-btn {
+  padding: 0 6px;
+}
+
+.rt-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 4px;
+}
+
+.picking-app .rt-queue-head button {
+  padding: 1px 8px;
+  font-size: 12px;
+}
+
+.rt-type {
+  width: 46px;
+  flex: none;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  color: #fff;
+}
+
+.rt-type.is-shelf {
+  background: #3f8fd9;
+}
+
+.rt-type.is-field {
+  background: #e08a2c;
+}
+
+/* Lista alej RT jak tabela: nagłówek kolumn u góry, w wierszach same liczby (4.12, prośba gracza). */
+.aisle-row.rt-aisle-row,
+.aisle-group-head.rt-group-head {
+  display: grid;
+  grid-template-columns: 18px 46px 56px 56px 56px 64px minmax(0, 1fr) 36px 48px;
+  gap: 8px;
+}
+
+.aisle-row.rt-cols {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  height: 24px;
+  margin: -8px -10px 4px;
+  padding: 0 18px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: default;
+}
+
+.aisle-row.rt-cols > span:nth-child(n + 3):nth-child(-n + 6),
+.aisle-row.rt-cols > span:nth-child(8) {
+  text-align: center;
+}
+
+.picking-app .rt-group-head {
+  top: 16px;
+}
+
+.rt-count {
+  text-align: center;
+}
+
+.rt-count.is-zero {
+  color: var(--muted);
+  opacity: 0.35;
+}
+
+.rt-count b {
+  display: inline-block;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  font-size: 15px;
+  line-height: 20px;
+}
+
+.rt-count b.is-urgent {
+  background: #c0392b;
+  color: #fff;
+}
+
+.rt-count b.is-quiet {
+  background: transparent;
+  font-weight: 400;
+  color: var(--muted);
+}

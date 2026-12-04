@@ -1,4 +1,4 @@
-// Biuro dokumentów (zakładka „Biuro” i okienko po kliknięciu „Biura i socjalu” na planie):
+// Biuro dokumentów (zakładka „Biuro” w tablecie; klik w „Biuro i socjal” na planie ją otwiera):
 // kolejka PZ/WZ, którą gracz ustawia ręcznie strzałkami – kto jest teraz robiony, kiedy
 // każde dokumenty będą gotowe i czy zdążą przed terminem (cut-off trasy, przestój dostawy).
 // Pod spodem: dokumenty, na które TIR-y czekają, a których jeszcze nikt nie zlecił.
@@ -25,7 +25,7 @@ const PLACES: [PaperworkPlace, string][] = [
 
 type Doc = { id: Id; kind: 'PZ' | 'WZ'; a?: InboundAppointment; r?: Route };
 
-export function OfficePanel() {
+export function OfficePanel({ board = false }: { board?: boolean }) {
   const snapshot = useSimStore((s) => s.snapshot);
   const appointments = useSimStore((s) => s.appointments);
   const routes = useSimStore((s) => s.routes);
@@ -62,7 +62,7 @@ export function OfficePanel() {
   const deadlineText = (d: Doc) => (d.r ? 'bez kary do' : 'przestój od');
 
   return (
-    <div className="office-panel yard-tab inbound-tab">
+    <div className={`office-panel yard-tab inbound-tab${board ? ' office-app' : ''}`}>
       <p className="summary-line">
         {desks === 0 ? (
           <span className="warning-text">W biurze nikogo nie ma – dokumenty stoją. Obsadę zmieniasz w zakładce „Ludzie”.</span>
@@ -73,6 +73,8 @@ export function OfficePanel() {
         )}
       </p>
 
+      <div className={board ? 'office-columns' : undefined}>
+      <div className={board ? 'office-col' : undefined}>
       <h5 className="office-head">Kolejka dokumentów ({queue.length})</h5>
       {queue.length === 0 && <p className="muted">Pusto – biuro nie ma nic do zrobienia.</p>}
       <ol className="office-queue">
@@ -122,7 +124,9 @@ export function OfficePanel() {
           );
         })}
       </ol>
+      </div>
 
+      <div className={board ? 'office-col' : undefined}>
       <h5 className="office-head">Czekają na zlecenie ({toOrder.length})</h5>
       {toOrder.length === 0 && <p className="muted">Żaden TIR nie czeka na zlecenie dokumentów.</p>}
       <ul className="office-waiting">
@@ -157,6 +161,8 @@ export function OfficePanel() {
           );
         })}
       </ul>
+      </div>
+      </div>
     </div>
   );
 }

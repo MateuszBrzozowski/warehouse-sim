@@ -155,8 +155,9 @@ function handOverStation(world: WorldState, w: Worker): void {
   }
   if (eq.type === 'reachTruck') {
     eq.replenishing = false;
-    eq.replenishZones = [];
-    eq.replenishZonesSaved = [];
+    eq.replenishWork = [];
+    eq.replenishAisles = [];
+    eq.replenishSaved = null;
     eq.putawayAppointmentId = null;
   }
 }

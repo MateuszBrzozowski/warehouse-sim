@@ -590,7 +590,14 @@ Trzeci proces przejmowany przez gracza. Propozycje spisał Claude, użytkownik j
 8. **Zakładka „Wózki RT”** (pierwotnie „Reach trucki”, skrócona, żeby zakładki mieściły się w stałej siatce 5 × 2): wszystkie wózki z bieżącą robotą i przyciskami („Uzupełniaj strefy: A / B / C” – kilka naraz, „Odwołaj”), pod spodem kolejka uzupełnień (w drodze, potem czekające).
 9. **Bez nowych kar:** brak uzupełnienia → dobranie → spóźniona trasa albo karton, który nie pojechał (kary już są).
 
-**Jak zbudowane (30.11):** `Equipment.replenishing`, `Equipment.replenishZones`, `Task.held`, `Task.bumpedAt`; kolejka `wms/replenishQueue.ts` (liczona w workerze, w migawce `replenishQueue`); komendy `setReplenishing`, `replenishNow`, `bumpReplenish`, `holdReplenish` (`systems/replenishManual.ts`).
+**Zmiana 4.12: aleje i rodzaj pracy zamiast stref, zakładka „Wózki RT” w tablecie.** Użytkownik: uzupełnienia ściśle wiążą się z kompletacją, ale osobna zakładka, żeby nie zaśmiecać jednego widoku.
+- RT ma **rodzaj pracy** (`replenishWork`: uzupełnianie, pełne palety – każde osobno) i **aleje** (`replenishAisles`). Bez alej = cała hala. Wyłączenie obu rodzajów pracy zostawia aleje; oba puste i bez alej = „Odwołaj”.
+- Pozycja kolejki należy do alei (`ReplenishItem.aisle`): uzupełnienie – aleja półki (tam brakuje towaru kompletatorom), pełna paleta – aleja rezerwy.
+- W trakcie rozlokowania zmiana roboty trafia do zapamiętanej (`replenishSaved`) i nie przerywa rozlokowania; rozlokowanie przydziela się dalej w „Dokach”, na karcie RT widać „rozlokowanie … ↗”.
+- Zaznaczenie alej jest wspólne dla „Kompletacji” i „Wózków RT”. Limit RT alei ustawia się w „Wózkach RT”; w „Kompletacji” wiersz alei ma znacznik RT (ilu RT, „RT ✓” – cała hala, „⚠ RT” – pilne bez nikogo).
+- Zakładka „Wózki RT” z bocznego paska usunięta.
+
+**Jak zbudowane (30.11):** `Equipment.replenishing`, `Equipment.replenishZones` (od 4.12: `replenishWork`, `replenishAisles`, `replenishSaved`), `Task.held`, `Task.bumpedAt`; kolejka `wms/replenishQueue.ts` (liczona w workerze, w migawce `replenishQueue`); komendy `setReplenishing`, `replenishNow`, `bumpReplenish`, `holdReplenish` (`systems/replenishManual.ts`).
 
 ## Etap 10d: kompletacja i fale w rękach gracza (zasady ustalone 1.12)
 

@@ -6,7 +6,7 @@ import type { ReplenishItem } from './wms/replenishQueue';
 import type { DayKpi, DayMoney } from './economy/ledger';
 import type { GateTarget } from './systems/yard';
 import type { PaperworkPlace } from './systems/paperwork';
-import type { AisleLimit, Candidate, DayBook, Equipment, GateMode, Id, ManualControl, InboundAppointment, Layout, Location, OrderStatus, Pallet, Permit, Route, Shift, SimTime, Sku, Task, TaskType, Wave, WaveKind, WaveMode, Worker } from './model/types';
+import type { AisleLimit, Candidate, DayBook, Equipment, GateMode, Id, ManualControl, InboundAppointment, Layout, Location, OrderStatus, Pallet, Permit, ReplenishWork, Route, Shift, SimTime, Sku, Task, TaskType, Wave, WaveKind, WaveMode, Worker } from './model/types';
 import type { Speed } from './engine';
 
 export type SimCommand =
@@ -29,7 +29,7 @@ export type SimCommand =
   | { type: 'startPutaway'; appointmentId: Id; vehicleId: Id }
   | { type: 'stopPutaway'; vehicleId: Id }
   | { type: 'retargetPutaway'; palletId: Id; toLocationId: Id }
-  | { type: 'setReplenishing'; vehicleId: Id; zones: string[] }
+  | { type: 'setReplenishing'; vehicleId: Id; aisles: string[]; work: ReplenishWork[] }
   | { type: 'replenishNow'; taskId: Id; vehicleId: Id }
   | { type: 'bumpReplenish'; taskId: Id }
   | { type: 'holdReplenish'; taskId: Id; held: boolean }

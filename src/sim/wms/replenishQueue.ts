@@ -22,8 +22,13 @@ export interface ReplenishItem {
   /** Skąd (rezerwa) i dokąd (półka albo pole trasy). */
   fromLocationId: Id | null;
   toLocationId: Id | null;
-  /** Strefa palety w rezerwie – po niej wybiera wózek ze strefą. */
+  /** Strefa palety w rezerwie. */
   zone: string | null;
+  /**
+   * Aleja pozycji – po niej wybiera wózek z alejami (4.12): uzupełnienie należy do alei półki
+   * (tam brakuje towaru kompletatorom), pełna paleta – do alei rezerwy, z której jedzie.
+   */
+  aisle: string | null;
   /** Trasa, która czeka albo zabierze towar, i jej cut-off. */
   routeId: Id | null;
   cutoff: SimTime | null;
@@ -39,6 +44,16 @@ export interface ReplenishItem {
 }
 
 type QueueWorld = Pick<WorldState, 'tasks' | 'orders' | 'routes' | 'locations' | 'pallets'>;
+
+const aisleOfLoc = (loc: Location | undefined): string | null => (loc && loc.aisle > 0 ? `${loc.zone}-${String(loc.aisle).padStart(2, '0')}` : null);
+
+/** Aleja zadania z kolejki: uzupełnienie – aleja półki, pełna paleta – aleja rezerwy. */
+export function replenishAisle(world: Pick<WorldState, 'locations' | 'pallets'>, t: Task): string | null {
+  const fromId = t.fromLocationId ?? (t.palletId ? world.pallets[t.palletId]?.locationId : null);
+  const from = fromId ? world.locations[fromId] : undefined;
+  const to = t.toLocationId ? world.locations[t.toLocationId] : undefined;
+  return t.type === 'replenish' ? (aisleOfLoc(to) ?? aisleOfLoc(from)) : aisleOfLoc(from);
+}
 
 const KIND_ORDER: Record<ReplenishKind, number> = { urgent: 0, field: 1, wave: 2, stock: 3 };
 
@@ -96,6 +111,7 @@ export function replenishQueue(world: QueueWorld): ReplenishItem[] {
       fromLocationId: from?.id ?? null,
       toLocationId: t.toLocationId ?? null,
       zone: from?.zone ?? null,
+      aisle: replenishAisle(world, t),
       status: t.status as 'open' | 'inProgress',
       assignedTo: t.assignedTo,
       preferredVehicleId: t.preferredVehicleId ?? null,

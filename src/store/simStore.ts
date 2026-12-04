@@ -3,7 +3,7 @@
 
 import { create } from 'zustand';
 import type { Speed } from '../sim/engine';
-import type { Equipment, GateMode, Id, ManualControl, InboundAppointment, Permit, Route, Shift, Task, TaskType, Wave, WaveMode } from '../sim/model/types';
+import type { Equipment, GateMode, Id, ManualControl, InboundAppointment, Permit, ReplenishWork, Route, Shift, Task, TaskType, Wave, WaveMode } from '../sim/model/types';
 import type { GateTarget } from '../sim/systems/yard';
 import type { PaperworkPlace } from '../sim/systems/paperwork';
 import type { OrderSummary, SimCommand, SimEvent, SimSnapshot, SimWorldData } from '../sim/protocol';
@@ -53,7 +53,7 @@ interface SimStore {
   startPutaway: (appointmentId: Id, vehicleId: Id) => void;
   stopPutaway: (vehicleId: Id) => void;
   retargetPutaway: (palletId: Id, toLocationId: Id) => void;
-  setReplenishing: (vehicleId: Id, zones: string[]) => void;
+  setReplenishing: (vehicleId: Id, aisles: string[], work: ReplenishWork[]) => void;
   replenishNow: (taskId: Id, vehicleId: Id) => void;
   bumpReplenish: (taskId: Id) => void;
   holdReplenish: (taskId: Id, held: boolean) => void;
@@ -120,7 +120,7 @@ export const useSimStore = create<SimStore>((set, get) => ({
   startPutaway: (appointmentId, vehicleId) => send({ type: 'startPutaway', appointmentId, vehicleId }),
   stopPutaway: (vehicleId) => send({ type: 'stopPutaway', vehicleId }),
   retargetPutaway: (palletId, toLocationId) => send({ type: 'retargetPutaway', palletId, toLocationId }),
-  setReplenishing: (vehicleId, zones) => send({ type: 'setReplenishing', vehicleId, zones }),
+  setReplenishing: (vehicleId, aisles, work) => send({ type: 'setReplenishing', vehicleId, aisles, work }),
   replenishNow: (taskId, vehicleId) => send({ type: 'replenishNow', taskId, vehicleId }),
   bumpReplenish: (taskId) => send({ type: 'bumpReplenish', taskId }),
   holdReplenish: (taskId, held) => send({ type: 'holdReplenish', taskId, held }),

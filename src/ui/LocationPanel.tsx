@@ -10,12 +10,9 @@ import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { searchSkus, useWorldIndex, type WorldIndex } from '../store/worldIndex';
-import { InboundTab } from './InboundTab';
 import { OutboundTab } from './OutboundTab';
 import { PeopleTab } from './PeopleTab';
 import { ResultsTab } from './ResultsTab';
-import { OfficePanel } from './OfficePanel';
-import { ReachTab } from './ReachTab';
 import './LocationPanel.css';
 
 const TYPE_LABELS: Record<Location['type'], string> = {
@@ -51,15 +48,6 @@ export function LocationPanel() {
         <button type="button" className={tab === 'sku' ? 'is-active' : undefined} onClick={() => setTab('sku')}>
           Towar
         </button>
-        <button type="button" className={tab === 'reach' ? 'is-active' : undefined} onClick={() => setTab('reach')} title="Reach trucki: uzupełnianie i kolejka uzupełnień">
-          Wózki RT
-        </button>
-        <button type="button" className={tab === 'office' ? 'is-active' : undefined} onClick={() => setTab('office')}>
-          Biuro
-        </button>
-        <button type="button" className={tab === 'inbound' ? 'is-active' : undefined} onClick={() => setTab('inbound')}>
-          Przyjęcia
-        </button>
         <button type="button" className={tab === 'outbound' ? 'is-active' : undefined} onClick={() => setTab('outbound')}>
           Wysyłki
         </button>
@@ -70,7 +58,7 @@ export function LocationPanel() {
           Wyniki
         </button>
       </nav>
-      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'reach' ? <ReachTab /> : tab === 'office' ? <OfficePanel /> : tab === 'inbound' ? <InboundTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
+      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
     </aside>
   );
 }

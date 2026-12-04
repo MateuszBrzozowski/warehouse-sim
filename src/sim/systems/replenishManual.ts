@@ -1,31 +1,28 @@
-// Uzupełnianie w rękach gracza (etap 10c): WMS sam wykrywa, co trzeba uzupełnić (progi, fale,
-// dobrania) i układa kolejkę (wms/replenishQueue.ts), a gracz decyduje, kto wozi: reach truck
-// z rolą „uzupełniaj” (strefy A, B, C – dowolny zestaw) bierze kolejne pozycje z kolejki.
+// Uzupełnianie w rękach gracza (etap 10c, od 4.12 według alej): WMS sam wykrywa, co trzeba
+// uzupełnić (progi, fale, dobrania) i układa kolejkę (wms/replenishQueue.ts), a gracz decyduje,
+// kto wozi: reach truck z robotą (uzupełnianie i/lub pełne palety) i alejami bierze kolejne
+// pozycje z kolejki ze swoich alej (bez alej – z całej hali).
 // Gracz może pozycję dać na początek, wstrzymać albo dać konkretnemu wózkowi jako następną.
 // Automat (bez flagi world.manual.replenish) zostaje do prób i testów.
 
 import type { ChangeTracker } from '../engine';
-import type { Equipment, Id, Task, WorldState } from '../model/types';
-import { replenishQueue } from '../wms/replenishQueue';
+import type { Equipment, Id, ReplenishWork, Task, WorldState } from '../model/types';
+import { replenishAisle, replenishQueue } from '../wms/replenishQueue';
 import { doesTask } from '../wms/roles';
 import { backToReplenishing } from './putawayManual';
 import { manned } from './staff';
 import type { CommandResult } from './yard';
 
-export const REPLENISH_ZONES = ['A', 'B', 'C'];
+export const REPLENISH_WORK: ReplenishWork[] = ['replenish', 'fullPallet'];
 
-/** Czy reach truck z rolą „uzupełniaj” obsługuje strefę (gracz zaznacza dowolny zestaw A, B, C). */
-export function coversZone(eq: Equipment, zone: string | null): boolean {
-  return !!eq.replenishing && !!zone && (eq.replenishZones ?? []).includes(zone);
+/** Czy reach truck z robotą obsługuje pozycję: ma jej rodzaj pracy i aleję (bez alej – całą halę). */
+export function coversWork(eq: Equipment, type: string, aisle: string | null): boolean {
+  if (!eq.replenishing || !(eq.replenishWork ?? []).includes(type as ReplenishWork)) return false;
+  const mine = eq.replenishAisles ?? [];
+  return mine.length === 0 || (!!aisle && mine.includes(aisle));
 }
 
 export const isReplenishWork = (t: { type: string }) => t.type === 'replenish' || t.type === 'fullPallet';
-
-/** Strefa pozycji: rezerwa, z której jedzie paleta. */
-function zoneOf(world: WorldState, t: Task): string | null {
-  const from = t.fromLocationId ?? (t.palletId ? world.pallets[t.palletId]?.locationId : null);
-  return from ? (world.locations[from]?.zone ?? null) : null;
-}
 
 /** Czy reach truck może wziąć to zadanie przy uzupełnianiu ręcznym (wołane w przydziale zadań). */
 export function replenishAllows(world: WorldState, eq: Equipment, task: Task): boolean {
@@ -33,7 +30,7 @@ export function replenishAllows(world: WorldState, eq: Equipment, task: Task): b
   if (isReplenishWork(task)) {
     if (task.held) return false;
     if (task.preferredVehicleId) return true; // „Zrób teraz” – wskazany wózek, także bez roli
-    return coversZone(eq, zoneOf(world, task));
+    return coversWork(eq, task.type, replenishAisle(world, task));
   }
   // Wózek z rolą „uzupełniaj” nie bierze innej pracy automatu (polecenia gracza – tak).
   return !eq.replenishing || !!task.preferredVehicleId;
@@ -53,16 +50,16 @@ export function replenishOrder(world: WorldState): Id[] {
 export function noticeUnservedUrgent(world: WorldState, changes: ChangeTracker, told: Set<Id>): void {
   if (!world.manual?.replenish) return;
   const workers = Object.values(world.equipment).filter((e) => e.replenishing && manned(world, e));
-  const covered = (zone: string | null) => workers.some((e) => coversZone(e, zone));
-  // Pilne, których nikt nie weźmie: żaden wózek z rolą nie obsługuje ich strefy (i nikt nie dostał ich „teraz”).
-  const urgent = replenishQueue(world).filter((i) => i.kind === 'urgent' && i.status === 'open' && !i.held && !i.preferredVehicleId && !covered(i.zone));
+  const covered = (type: string, aisle: string | null) => workers.some((e) => coversWork(e, type, aisle));
+  // Pilne, których nikt nie weźmie: żaden wózek z robotą nie obsługuje ich alei (i nikt nie dostał ich „teraz”).
+  const urgent = replenishQueue(world).filter((i) => i.kind === 'urgent' && i.status === 'open' && !i.held && !i.preferredVehicleId && !covered(i.type, i.aisle));
   const now = new Set(urgent.map((i) => i.taskId));
   for (const id of [...told]) if (!now.has(id)) told.delete(id);
   for (const i of urgent) {
     if (told.has(i.taskId)) continue;
     told.add(i.taskId);
-    const who = workers.length === 0 ? 'Nikt nie uzupełnia' : `Nikt nie uzupełnia strefy ${i.zone}`;
-    changes.notice(`Pilne uzupełnienie ${i.toLocationId ?? ''}${i.routeId ? ` – czeka trasa ${i.routeId}` : ''}. ${who}: daj reach truckowi „uzupełniaj” w zakładce „Wózki RT”.`);
+    const who = workers.length === 0 ? 'Nikt nie uzupełnia' : `Nikt nie uzupełnia alei ${i.aisle ?? '?'}`;
+    changes.notice(`Pilne uzupełnienie ${i.toLocationId ?? ''}${i.routeId ? ` – czeka trasa ${i.routeId}` : ''}. ${who}: przypisz reach truck w tablecie, zakładka „Wózki RT”.`);
   }
 }
 
@@ -76,33 +73,40 @@ function reachTruck(world: WorldState, vehicleId: Id): Equipment | CommandResult
 }
 
 /**
- * „Uzupełniaj”: strefy, które wózek obsługuje (dowolny zestaw A, B, C); pusta lista = „Zwolnij”.
- * Rola zabiera wózek z rozlokowania dostawy – bieżącą paletę dokończy.
+ * Robota RT od gracza: rodzaje pracy i aleje (pusta lista alej = cała hala). Bez rodzaju pracy
+ * wózek nie bierze nic z kolejki (aleje zostają). Oba puste = „Odwołaj”: wózek pożyczony do
+ * rozlokowania wraca do swojej roboty, inny dokańcza paletę i zjeżdża na postój.
+ * W trakcie rozlokowania zmiana trafia do roboty, do której wózek wróci – rozlokowania nie przerywa.
  */
-export function setReplenishing(world: WorldState, vehicleId: Id, zones: string[]): CommandResult {
+export function setReplenishing(world: WorldState, vehicleId: Id, aisles: string[], work: ReplenishWork[]): CommandResult {
   const eq = reachTruck(world, vehicleId);
   if ('ok' in eq) return eq;
-  const bad = zones.find((z) => !REPLENISH_ZONES.includes(z));
-  if (bad) return { ok: false, reason: `Nie ma strefy ${bad}.` };
-  if (zones.length === 0) {
-    // „Odwołaj” w trakcie rozlokowania wózka pożyczonego z uzupełniania – wraca do swoich stref;
-    // drugie „Odwołaj” (albo wózek bez zapamiętanych stref) – zjeżdża na postój.
+  const bad = work.find((x) => !REPLENISH_WORK.includes(x));
+  if (bad) return { ok: false, reason: `Nie ma takiej pracy: ${bad}.` };
+  const w = REPLENISH_WORK.filter((x) => work.includes(x));
+  const a = [...new Set(aisles)];
+  if (w.length === 0 && a.length === 0) {
     if (eq.putawayAppointmentId) {
       eq.putawayAppointmentId = null;
       if (backToReplenishing(eq)) return { ok: true };
     }
     eq.replenishing = false;
-    eq.replenishZones = [];
-    eq.replenishZonesSaved = [];
+    eq.replenishWork = [];
+    eq.replenishAisles = [];
+    eq.replenishSaved = null;
     return { ok: true };
   }
   if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
   // Polecenie gracza jest ważniejsze od roli z karty floty.
-  if (!doesTask(eq, 'replenish')) eq.roles = [...(eq.roles ?? []), 'replenish'];
-  eq.putawayAppointmentId = null;
-  eq.replenishZonesSaved = [];
-  eq.replenishing = true;
-  eq.replenishZones = REPLENISH_ZONES.filter((z) => zones.includes(z));
+  if (w.length > 0 && !doesTask(eq, 'replenish')) eq.roles = [...(eq.roles ?? []), 'replenish'];
+  if (eq.putawayAppointmentId) {
+    eq.replenishSaved = { work: w, aisles: a };
+    return { ok: true };
+  }
+  eq.replenishSaved = null;
+  eq.replenishing = w.length > 0;
+  eq.replenishWork = w;
+  eq.replenishAisles = a;
   return { ok: true };
 }
 

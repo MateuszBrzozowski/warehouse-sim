@@ -18,6 +18,7 @@ import { bufferIdsByDock, bufferState, DockBuffer } from './DockBuffer';
 import { dockTurnOf } from './dockUtils';
 import { TruckTimes } from './TruckTimes';
 import { releaseDeadline } from './truckDeadlines';
+import { rtAislesText, rtSavedText, rtWorkText } from './rtJob';
 
 const hhmm = (t: number) => formatClock(t).slice(0, 5);
 
@@ -131,11 +132,11 @@ function putawayWait(e: Equipment): string | null {
 function rtJobOf(e: Equipment, tasks: Task[]): string {
   if (e.putawayAppointmentId) {
     const wait = putawayWait(e);
-    const back = e.replenishZonesSaved ?? [];
-    return `rozlokowanie ${e.putawayAppointmentId}${wait ? ` (${wait})` : ''}${back.length ? `, potem wraca do uzupełniania ${back.join(', ')}` : ''}`;
+    const back = rtSavedText(e);
+    return `rozlokowanie ${e.putawayAppointmentId}${wait ? ` (${wait})` : ''}${back ? `, potem wraca do: ${back}` : ''}`;
   }
   const t = e.taskId ? tasks.find((x) => x.id === e.taskId) : undefined;
-  if (e.replenishing) return `uzupełnianie (${(e.replenishZones ?? []).join(', ')})`;
+  if (e.replenishing) return `uzupełnianie (${rtWorkText(e.replenishWork, e.replenishAisles)})`;
   if (t) return `dokańcza: ${TASK_NAMES[t.type] ?? t.type}`;
   return 'wolny';
 }
@@ -152,7 +153,7 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = fa
         {rts.map((e) => {
           const here = e.putawayAppointmentId === appointmentId;
           const job = rtJobOf(e, tasks);
-          // Kolor mówi, skąd zabierasz wózek: wolny, z uzupełniania (ze strefami), z innej dostawy.
+          // Kolor mówi, skąd zabierasz wózek: wolny, z uzupełniania (z alejami), z innej dostawy.
           const state = here ? 'is-active' : !e.operatorId ? undefined : e.replenishing ? 'is-replenishing' : e.putawayAppointmentId ? 'is-other' : job === 'wolny' ? 'is-free' : 'is-other';
           return (
             <button
@@ -173,7 +174,7 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = fa
                   : here
                     ? 'ta dostawa'
                     : e.replenishing
-                      ? `uzup. ${(e.replenishZones ?? []).join(',')}`
+                      ? rtAislesText(e.replenishAisles)
                       : e.putawayAppointmentId
                         ? `dostawa ${e.putawayAppointmentId}`
                         : job === 'wolny'
@@ -187,7 +188,7 @@ function ReachTruckButtons({ rts, tasks, appointmentId, onPick, onStop, off = fa
       <div className="rt-legend">
         <span className="is-free">wolny</span>
         <span className="is-active">ta dostawa</span>
-        <span className="is-replenishing">uzupełnia (strefy)</span>
+        <span className="is-replenishing">uzupełnia (aleje)</span>
         <span className="is-other">inna dostawa / inne zadanie</span>
       </div>
     </>

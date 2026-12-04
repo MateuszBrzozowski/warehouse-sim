@@ -49,22 +49,27 @@ describe('uzupełnianie ręcznie', () => {
     expect(replTasks(world)).toHaveLength(1);
     expect(replTasks(world)[0].status).toBe('open');
 
-    expect(setReplenishing(world, 'RT-01', ['A', 'B', 'C'])).toEqual({ ok: true });
+    expect(setReplenishing(world, 'RT-01', [], ['replenish', 'fullPallet'])).toEqual({ ok: true }); // bez alej – cała hala
     runUntil(engine, () => replTasks(world).length === 0, 1800);
     expect(world.equipment['RT-01'].replenishing).toBe(true);
   });
 
-  it('strefa: wózek ze strefą A nie bierze pozycji ze strefy B', () => {
+  it('aleje: wózek bierze uzupełnienia tylko z alej swoich półek i tylko przypisany rodzaj pracy', () => {
     const { world } = setup();
     const rt = world.equipment['RT-01'];
-    setReplenishing(world, rt.id, ['A']);
     const [b] = slots(world, 'B', 1);
     const reserve = Object.values(world.pallets).find((p) => p.skuId === b.pickSku!.skuId && world.locations[p.locationId!].type === 'reserve')!;
     const task = { id: 'T-X', type: 'replenish', priority: 3, palletId: reserve.id, fromLocationId: reserve.locationId!, toLocationId: b.id, requires: {}, assignedTo: null, createdAt: 0, status: 'open' } as const;
+    const bAisle = `B-${String(b.aisle).padStart(2, '0')}`;
+    setReplenishing(world, rt.id, ['A-01'], ['replenish']);
     expect(replenishAllows(world, rt, { ...task })).toBe(false);
-    setReplenishing(world, rt.id, ['A', 'B']); // kilka stref naraz
+    setReplenishing(world, rt.id, ['A-01', bAisle], ['replenish']); // kilka alej naraz
     expect(replenishAllows(world, rt, { ...task })).toBe(true);
-    expect(rt.replenishZones).toEqual(['A', 'B']);
+    expect(rt.replenishAisles).toEqual(['A-01', bAisle]);
+    // Tylko pełne palety – uzupełnień nie bierze.
+    setReplenishing(world, rt.id, ['A-01', bAisle], ['fullPallet']);
+    expect(replenishAllows(world, rt, { ...task })).toBe(false);
+    setReplenishing(world, rt.id, ['A-01', bAisle], ['replenish']);
     // Wózek z rolą nie bierze innej pracy automatu; wstrzymanej pozycji nikt nie bierze.
     expect(replenishAllows(world, rt, { ...task, type: 'move' })).toBe(false);
     expect(replenishAllows(world, rt, { ...task, held: true })).toBe(false);

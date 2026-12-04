@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { PICK_AISLES } from '../sim/wms/pickZones';
 
-export type TabletApp = 'picking' | 'docks' | 'yard';
+export type TabletApp = 'picking' | 'reach' | 'docks' | 'yard' | 'office' | 'inbound';
 /** Sortowanie kompletatorów w tablecie: numer, wprawa (najlepsi na górze), praca (najmniej na górze). */
 export type KpSort = 'id' | 'skill' | 'work';
 /** Sortowanie alej: kolejność hali albo najwięcej czasu / palet / przystanków na górze. */
@@ -14,7 +14,7 @@ interface TabletStore {
   open: boolean;
   /** Ostatnio otwarta aplikacja – tablet wraca do niej po ponownym otwarciu. */
   app: TabletApp;
-  /** Aleje zaznaczone w aplikacji „Kompletacja” (do przypisywania hurtem). Zostają po zamknięciu. */
+  /** Aleje zaznaczone w „Kompletacji” i „Wózkach RT” (wspólne, do przypisywania hurtem). Zostają po zamknięciu. */
   selectedAisles: string[];
   /** Ostatnio kliknięta aleja – początek zakresu przy Shift+klik. */
   anchorAisle: string | null;
@@ -47,7 +47,11 @@ interface TabletStore {
   focusTruck: { truckId: string; seq: number } | null;
   /** Klik w TIR-a na placu (mapa, biuro): otwiera „Plac” na jego karcie. */
   showTruck: (truckId: string) => void;
-  /** Klik w aleję albo grupę na mapie: otwiera „Kompletację” z nimi zaznaczonymi. */
+  /** Prośba o przewinięcie „Przyjęć” do dostawy i jedno mrugnięcie (seq jak wyżej). */
+  focusInbound: { id: string; seq: number } | null;
+  /** Odnośnik „→ Przyjęcia” z karty TIR-a: otwiera „Przyjęcia” na tej dostawie. */
+  showInbound: (appointmentId: string) => void;
+  /** Klik w aleję albo grupę na mapie: otwiera „Kompletację” (albo „Wózki RT”, gdy były otwarte) z nimi zaznaczonymi. */
   showAisles: (aisles: string[]) => void;
 }
 
@@ -86,12 +90,14 @@ export const useTabletStore = create<TabletStore>((set) => ({
   focusAisle: null,
   focusDock: null,
   focusTruck: null,
+  focusInbound: null,
+  showInbound: (id) => set((s) => ({ open: true, app: 'inbound', focusInbound: { id, seq: (s.focusInbound?.seq ?? 0) + 1 } })),
   showTruck: (truckId) => set((s) => ({ open: true, app: 'yard', focusTruck: { truckId, seq: (s.focusTruck?.seq ?? 0) + 1 } })),
   showDock: (dockId) => set((s) => ({ open: true, app: 'docks', focusDock: { dockId, seq: (s.focusDock?.seq ?? 0) + 1 } })),
   showAisles: (aisles) =>
     set((s) => ({
       open: true,
-      app: 'picking',
+      app: s.app === 'reach' ? 'reach' : 'picking',
       selectedAisles: sorted(aisles),
       anchorAisle: aisles[0] ?? null,
       focusAisle: aisles.length ? { aisle: aisles[0], seq: (s.focusAisle?.seq ?? 0) + 1 } : null,

@@ -158,12 +158,13 @@ describe('obsada zmiany', () => {
     kp.pickAisles = ['A-01'];
     kp.pickAislesManual = true;
     rt.replenishing = true;
-    rt.replenishZones = ['A', 'B'];
+    rt.replenishWork = ['replenish'];
+    rt.replenishAisles = ['A-01'];
     world.time = 14 * 3600;
     tickStaff(world);
     expect(kp.pickAisles).toBeUndefined();
     expect(rt.replenishing).toBe(false);
-    expect(rt.replenishZones).toEqual([]);
+    expect(rt.replenishAisles).toEqual([]);
   });
 
   it('w nocy obsadzona jest tylko część floty, reszta stoi bez człowieka', () => {

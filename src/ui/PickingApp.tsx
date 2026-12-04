@@ -6,7 +6,8 @@
 import { useEffect } from 'react';
 import type { Equipment, Task } from '../sim/model/types';
 import { formatClock } from '../sim/time';
-import { AISLE_KP_MAX, AISLE_PICKER_LIMIT, AISLE_RT_LIMIT, AISLE_RT_MAX, aislesOf, describeAisles, groupAisles, groupOfAisle, legWorkSeconds, PICK_SUBZONES } from '../sim/wms/pickZones';
+import { coversWork } from '../sim/systems/replenishManual';
+import { AISLE_KP_MAX, AISLE_PICKER_LIMIT, aislesOf, describeAisles, groupAisles, groupOfAisle, legWorkSeconds, PICK_SUBZONES } from '../sim/wms/pickZones';
 import { tempoOn } from '../sim/worldgen/staff';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
@@ -22,7 +23,6 @@ const AISLE_SORTS: { id: AisleSort; label: string; title: string }[] = [
 ];
 
 const LIMIT_KP = Array.from({ length: AISLE_KP_MAX + 1 }, (_, i) => i);
-const LIMIT_RT = Array.from({ length: AISLE_RT_MAX + 1 }, (_, i) => i);
 
 const SORTS: { id: KpSort; label: string; title: string }[] = [
   { id: 'id', label: 'numer', title: 'Po numerze wózka.' },
@@ -78,7 +78,6 @@ export function PickingApp() {
   const forecast = snapshot.pickForecast;
   const limits = snapshot.aisleLimits;
   const kpLim = (a: string) => limits[a]?.kp ?? AISLE_PICKER_LIMIT;
-  const rtLim = (a: string) => limits[a]?.rt ?? AISLE_RT_LIMIT;
   const workers = new Map(snapshot.workers.map((w) => [w.id, w]));
   const kps = vehicles.filter((v) => v.type === 'orderPicker').sort((a, b) => (a.id < b.id ? -1 : 1));
   const staffed = kps.filter((e) => e.operatorId);
@@ -116,6 +115,25 @@ export function PickingApp() {
       else who.set(a, [e]);
     }
   const nobody = PICK_SUBZONES.flatMap((g) => groupAisles(g.id)).filter((a) => (stats.get(a)?.work ?? 0) > 0 && !who.get(a)?.length);
+
+  // Reach trucki przy alejach (zakładka „Wózki RT”): kto ją ma i czy czeka tam pilne uzupełnienie bez RT.
+  const rtStaffed = vehicles.filter((v) => v.type === 'reachTruck' && v.operatorId && v.replenishing);
+  const rtWho = new Map<string, Equipment[]>();
+  for (const e of rtStaffed) for (const a of e.replenishAisles ?? []) rtWho.set(a, [...(rtWho.get(a) ?? []), e]);
+  const rtWhole = rtStaffed.filter((e) => (e.replenishAisles ?? []).length === 0);
+  const manualRt = !!snapshot.manual.replenish;
+  const urgentHere = new Map<string, number>();
+  const rtAlarm = new Set<string>();
+  for (const i of snapshot.replenishQueue) {
+    if (i.status !== 'open' || i.held || i.kind !== 'urgent' || !i.aisle) continue;
+    urgentHere.set(i.aisle, (urgentHere.get(i.aisle) ?? 0) + 1);
+    if (manualRt && !i.preferredVehicleId && !rtStaffed.some((e) => coversWork(e, i.type, i.aisle))) rtAlarm.add(i.aisle);
+  }
+  const rtTitle = (a: string) => {
+    const who = rtWho.get(a)?.map((e) => e.id) ?? [];
+    const u = urgentHere.get(a) ?? 0;
+    return `Reach trucki: ${who.length ? who.join(', ') : rtWhole.length ? `cała hala (${rtWhole.map((e) => e.id).join(', ')})` : 'nikt'}${u ? ` · pilne uzupełnienia: ${u}${rtAlarm.has(a) ? ' – nikt ich nie weźmie' : ''}` : ''}. Przydział w zakładce „Wózki RT”.`;
+  };
 
   const pdIds = handoverIdsByAisle(world.layout, world.locations);
   const pdOf = (a: string) => (pdIds.get(a) ?? []).map((id) => world.locations[id]).filter(Boolean);
@@ -245,18 +263,7 @@ export function PickingApp() {
                 ))}
               </select>
             </label>
-            <label title="Limit RT: ile reach trucków naraz z uzupełnianiem i pełnymi paletami. Wszystkich wózków naraz w alei: limit KP + limit RT.">
-              limit RT{' '}
-              <select value="" disabled={selected.length === 0} onChange={(ev) => ev.target.value !== '' && setAisleLimits(selected, { rt: Number(ev.target.value) })}>
-                <option value="">–</option>
-                {LIMIT_RT.map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="muted one-line">domyślnie KP {AISLE_PICKER_LIMIT}, RT {AISLE_RT_LIMIT}; w alei naraz najwyżej KP + RT wózków</span>
+            <span className="muted one-line">domyślnie KP {AISLE_PICKER_LIMIT}; limit RT – w „Wózkach RT”</span>
           </div>
           <div className="picking-scroll">
             {groupView.map(({ g, aisles }) => {
@@ -317,15 +324,8 @@ export function PickingApp() {
                             ))}
                           </select>
                         </span>
-                        <span className="limit" onClick={(ev) => ev.stopPropagation()} title="Limit RT alei – ile reach trucków naraz z uzupełnianiem i pełnymi paletami. Wszystkich wózków naraz w alei: limit KP + limit RT.">
-                          <span className="muted">RT</span>
-                          <select value={rtLim(a)} onChange={(ev) => setAisleLimits([a], { rt: Number(ev.target.value) })}>
-                            {LIMIT_RT.map((n) => (
-                              <option key={n} value={n}>
-                                {n}
-                              </option>
-                            ))}
-                          </select>
+                        <span className={`num rt-mark${rtAlarm.has(a) ? ' warning-text' : ' muted'}`} title={rtTitle(a)}>
+                          {rtAlarm.has(a) ? '⚠ RT' : rtWho.get(a)?.length ? `RT ${rtWho.get(a)!.length}` : rtWhole.length ? 'RT ✓' : 'RT –'}
                         </span>
                       </div>
                     );
@@ -419,7 +419,10 @@ export function PickingApp() {
                     <button type="button" disabled={mine.length === 0} onClick={() => setSelectedAisles(mine)} title="Zaznacz na liście aleje przypisane temu KP – np. żeby dać te same aleje komuś jeszcze">
                       Zaznacz przypisane
                     </button>
-                    <button type="button" disabled={mine.length === 0} onClick={() => setPickZone(e.id, null)} title="Zdejmij ze wszystkich alej: dokończy bieżącą część palety i zjedzie na postój">
+                    <button type="button" disabled={mine.length === 0} onClick={() => {
+                        setPickZone(e.id, null);
+                        setSelectedAisles([]);
+                      }} title="Zdejmij ze wszystkich alej: dokończy bieżącą część palety i zjedzie na postój">
                       Odwołaj
                     </button>
                     <button

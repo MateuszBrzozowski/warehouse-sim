@@ -7,14 +7,20 @@ import { SPEEDS } from '../sim/engine';
 import { useSimStore } from '../store/simStore';
 import { type TabletApp, useTabletStore } from '../store/tabletStore';
 import { DocksPanel } from './DocksPanel';
+import { InboundApp } from './InboundApp';
+import { OfficePanel } from './OfficePanel';
 import { PickingApp } from './PickingApp';
+import { ReachApp } from './ReachApp';
 import { YardApp } from './YardApp';
 import './Tablet.css';
 
 const APPS: { id: TabletApp; icon: string; label: string }[] = [
   { id: 'picking', icon: '📦', label: 'Kompletacja' },
+  { id: 'reach', icon: '🏗️', label: 'Wózki RT' },
   { id: 'docks', icon: '🚚', label: 'Doki' },
   { id: 'yard', icon: '🅿️', label: 'Plac' },
+  { id: 'inbound', icon: '📥', label: 'Przyjęcia' },
+  { id: 'office', icon: '📄', label: 'Biuro' },
 ];
 
 export function Tablet() {
@@ -76,7 +82,10 @@ export function Tablet() {
             </header>
             <div className="tablet-app-body">
               {(open || shown) && app === 'picking' && <PickingApp />}
+              {(open || shown) && app === 'reach' && <ReachApp />}
               {(open || shown) && app === 'yard' && <YardApp />}
+              {(open || shown) && app === 'inbound' && <InboundApp />}
+              {(open || shown) && app === 'office' && <OfficePanel board />}
               {(open || shown) && app === 'docks' && (
                 // Klasy zakładki „Plac” – karty doków wyglądają tak samo jak w pasku.
                 <div className="inbound-tab yard-tab docks-app">

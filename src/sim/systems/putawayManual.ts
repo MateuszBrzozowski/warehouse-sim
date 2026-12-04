@@ -7,6 +7,7 @@
 
 import type { ChangeTracker } from '../engine';
 import type { Equipment, Id, InboundAppointment, WorldState } from '../model/types';
+import { describeAisles } from '../wms/pickZones';
 import { doesTask } from '../wms/roles';
 import { manned } from './staff';
 import { cancelTask, createMoveTask, isActive } from './tasks';
@@ -47,22 +48,23 @@ export function releasePutawayTrucks(world: WorldState, changes: ChangeTracker):
     e.putawayAppointmentId = null;
     const back = backToReplenishing(e);
     if (world.manual?.putaway) {
-      changes.notice(`${e.id} rozlokował dostawę ${a?.id ?? ''} – ${back ? `wraca do uzupełniania ${back.join(', ')}` : 'wolny, czeka na polecenie'}.`);
+      changes.notice(`${e.id} rozlokował dostawę ${a?.id ?? ''} – ${back ? `wraca do uzupełniania (${back})` : 'wolny, czeka na polecenie'}.`);
     }
   }
 }
 
 /**
- * Wózek pożyczony z uzupełniania wraca do swoich stref (po rozlokowaniu albo „Odwołaj”).
- * Zwraca strefy, do których wrócił, albo null, gdy nie było do czego wracać.
+ * Wózek pożyczony z uzupełniania wraca do swojej roboty (po rozlokowaniu albo „Odwołaj”).
+ * Zwraca opis roboty, do której wrócił, albo null, gdy nie było do czego wracać.
  */
-export function backToReplenishing(e: Equipment): string[] | null {
-  const saved = e.replenishZonesSaved ?? [];
-  e.replenishZonesSaved = [];
-  if (saved.length === 0) return null;
-  e.replenishing = true;
-  e.replenishZones = saved;
-  return saved;
+export function backToReplenishing(e: Equipment): string | null {
+  const saved = e.replenishSaved;
+  e.replenishSaved = null;
+  if (!saved || (saved.work.length === 0 && saved.aisles.length === 0)) return null;
+  e.replenishing = saved.work.length > 0;
+  e.replenishWork = saved.work;
+  e.replenishAisles = saved.aisles;
+  return saved.aisles.length ? describeAisles(saved.aisles) : 'cała hala';
 }
 
 /**
@@ -137,9 +139,11 @@ export function startPutaway(world: WorldState, appointmentId: Id, vehicleId: Id
   eq.putawayAppointmentId = a.id;
   // Jedna robota naraz: rozlokowanie zabiera z uzupełniania, ale wózek zapamiętuje strefy i po
   // dostawie do nich wraca (pożyczony z innej dostawy – zostaje to, co zapamiętał wcześniej).
-  if (eq.replenishing && (eq.replenishZones ?? []).length > 0) eq.replenishZonesSaved = [...eq.replenishZones!];
+  if (!eq.replenishSaved && (eq.replenishing || (eq.replenishAisles ?? []).length > 0))
+    eq.replenishSaved = { work: [...(eq.replenishWork ?? [])], aisles: [...(eq.replenishAisles ?? [])] };
   eq.replenishing = false;
-  eq.replenishZones = [];
+  eq.replenishWork = [];
+  eq.replenishAisles = [];
   return { ok: true };
 }
 
@@ -148,7 +152,7 @@ export function stopPutaway(world: WorldState, vehicleId: Id): CommandResult {
   const eq = world.equipment[vehicleId];
   if (!eq) return { ok: false, reason: 'Nie ma takiego wózka.' };
   eq.putawayAppointmentId = null;
-  backToReplenishing(eq); // pożyczony z uzupełniania – wraca do swoich stref
+  backToReplenishing(eq); // pożyczony z uzupełniania – wraca do swojej roboty
   return { ok: true };
 }
 
