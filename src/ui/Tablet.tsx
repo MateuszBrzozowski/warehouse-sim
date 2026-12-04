@@ -6,10 +6,14 @@ import { useEffect, useState } from 'react';
 import { SPEEDS } from '../sim/engine';
 import { useSimStore } from '../store/simStore';
 import { type TabletApp, useTabletStore } from '../store/tabletStore';
+import { DocksPanel } from './DocksPanel';
 import { PickingApp } from './PickingApp';
 import './Tablet.css';
 
-const APPS: { id: TabletApp; icon: string; label: string }[] = [{ id: 'picking', icon: '📦', label: 'Kompletacja' }];
+const APPS: { id: TabletApp; icon: string; label: string }[] = [
+  { id: 'picking', icon: '📦', label: 'Kompletacja' },
+  { id: 'docks', icon: '🚚', label: 'Doki' },
+];
 
 export function Tablet() {
   const open = useTabletStore((s) => s.open);
@@ -70,6 +74,12 @@ export function Tablet() {
             </header>
             <div className="tablet-app-body">
               {(open || shown) && app === 'picking' && <PickingApp />}
+              {(open || shown) && app === 'docks' && (
+                // Klasy zakładki „Plac” – karty doków wyglądają tak samo jak w pasku.
+                <div className="inbound-tab yard-tab docks-app">
+                  <DocksPanel board />
+                </div>
+              )}
             </div>
           </section>
         </div>

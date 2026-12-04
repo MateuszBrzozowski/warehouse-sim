@@ -5,14 +5,15 @@ import { HallRenderer, type ColorMode } from '../render/HallRenderer';
 import { ZONE_COLORS, ZONE_NAMES } from '../render/palette';
 import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
+import { useTabletStore } from '../store/tabletStore';
 import { useWorldIndex } from '../store/worldIndex';
+import { groupAisles } from '../sim/wms/pickZones';
 import { DockPopup } from './DockPopup';
 import { handoverIds } from './handovers';
 import { routeDockStages } from './routeDockStage';
 import { OfficePopup } from './OfficePopup';
 import { TruckPopup } from './TruckPopup';
 import { VehicleCard } from './VehicleCard';
-import { SubzoneCard } from './SubzoneCard';
 import './HallView.css';
 
 const NO_BAYS: string[] = [];
@@ -74,7 +75,7 @@ export function HallView() {
       onVehicleDoubleClick: (id) => useSelectionStore.getState().followVehicle(id),
       // TIR (dostawa albo trasa) – okienko z jego kartą z zakładki „Plac”, przy ciężarówce.
       onTruckClick: (id) => useSelectionStore.getState().openTruckPopup(id),
-      onSubzoneClick: (id) => useSelectionStore.getState().selectSubzone(id),
+      onPickAreaClick: (hit) => useTabletStore.getState().showAisles('aisle' in hit ? [hit.aisle] : groupAisles(hit.group)),
       // Klik w dok: okienko z tym, co „Plac” ma dla tego doku (bez przełączania zakładki).
       onDockClick: (id) => useSelectionStore.getState().openDockPopup(id),
       // Klik w „Biuro i socjal”: okienko z kolejką dokumentów (to samo co zakładka „Biuro”).
@@ -311,7 +312,6 @@ export function HallView() {
       <DockPopup />
       <OfficePopup />
       <TruckPopup />
-      <SubzoneCard />
       <VehicleCard />
     </div>
   );

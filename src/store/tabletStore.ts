@@ -4,7 +4,7 @@
 import { create } from 'zustand';
 import { PICK_AISLES } from '../sim/wms/pickZones';
 
-export type TabletApp = 'picking';
+export type TabletApp = 'picking' | 'docks';
 /** Sortowanie kompletatorów w tablecie: numer, wprawa (najlepsi na górze), praca (najmniej na górze). */
 export type KpSort = 'id' | 'skill' | 'work';
 /** Sortowanie alej: kolejność hali albo najwięcej czasu / palet / przystanków na górze. */
@@ -37,6 +37,10 @@ interface TabletStore {
   /** Ustawia albo zdejmuje zaznaczenie wielu alej naraz (grupa). */
   markAisles: (aisles: string[], on: boolean) => void;
   setSelectedAisles: (aisles: string[]) => void;
+  /** Prośba o przewinięcie listy alej do tej alei (seq rośnie, żeby ponowny klik też działał). */
+  focusAisle: { aisle: string; seq: number } | null;
+  /** Klik w aleję albo grupę na mapie: otwiera „Kompletację” z nimi zaznaczonymi. */
+  showAisles: (aisles: string[]) => void;
 }
 
 const ORDER = new Map(PICK_AISLES.map((k, i) => [k, i]));
@@ -71,4 +75,13 @@ export const useTabletStore = create<TabletStore>((set) => ({
     }),
   markAisles: (aisles, on) => set((s) => ({ selectedAisles: on ? sorted([...s.selectedAisles, ...aisles]) : s.selectedAisles.filter((k) => !aisles.includes(k)) })),
   setSelectedAisles: (aisles) => set({ selectedAisles: sorted(aisles), anchorAisle: null }),
+  focusAisle: null,
+  showAisles: (aisles) =>
+    set((s) => ({
+      open: true,
+      app: 'picking',
+      selectedAisles: sorted(aisles),
+      anchorAisle: aisles[0] ?? null,
+      focusAisle: aisles.length ? { aisle: aisles[0], seq: (s.focusAisle?.seq ?? 0) + 1 } : s.focusAisle,
+    })),
 }));

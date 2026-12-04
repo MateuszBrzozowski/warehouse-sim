@@ -2,7 +2,7 @@
 // (miga) i polecenia: „Rozładuj”, „Kontroluj”, „Załaduj” wskazanym paleciakiem oraz dokumenty
 // PZ/WZ do wspólnego biura – od razu, jako następne albo na koniec kolejki.
 
-import type { Equipment, Id, InboundAppointment, Route, Task, Worker } from '../sim/model/types';
+import type { Dock, Equipment, Id, InboundAppointment, Route, Task, Worker } from '../sim/model/types';
 
 const NO_WORKERS: Worker[] = [];
 import { hasPalletsToPutAway } from '../sim/systems/putawayManual';
@@ -227,7 +227,11 @@ function PaperButtons({ label, onPick, finishAt, deadline, deadlineLabel }: {
 }
 
 /** `dockId` – tylko ten dok (okienko doku na planie); bez – wszystkie doki (zakładka „Plac”). */
-export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
+/**
+ * `dockId` – tylko ten dok (okienko doku na planie). `board` – tablica w tablecie (4.12): wszystkie
+ * doki w dwóch kolumnach (PZ, WZ), każdy dok ma stałe miejsce, wolny jako cienki wiersz.
+ */
+export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boolean } = {}) {
   const world = useSimStore((s) => s.world);
   const snapshot = useSimStore((s) => s.snapshot);
   const appointments = useSimStore((s) => s.appointments);
@@ -418,9 +422,8 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
   const freePts = pts.filter((e) => jobOf(e) === 'wolny' && e.operatorId).map((e) => e.id);
   const freeRts = rts.filter((e) => !e.putawayAppointmentId && !e.replenishing && !e.taskId && e.operatorId).map((e) => e.id);
   const kind = dockId ? world.layout.docks.find((d) => d.id === dockId)?.kind : undefined;
-  return (
+  const summary = (
     <>
-      {!dockId && <h4>Doki</h4>}
       <p className="summary-line one-line" title={`Wolne paleciaki: ${freePts.join(', ') || 'brak'}${manualPutaway ? ` · Wolne reach trucki: ${freeRts.join(', ') || 'brak'}` : ''}`}>
         Wolne paleciaki: {freePts.length > 0 ? freePts.join(', ') : 'brak'}
         {manualPutaway && <> · Wolne reach trucki: {freeRts.length > 0 ? freeRts.join(', ') : 'brak'}</>}
@@ -429,6 +432,57 @@ export function DocksPanel({ dockId }: { dockId?: Id } = {}) {
         Biuro ({desks === 1 ? '1 osoba' : `${desks} os.`}):{' '}
         {queue.length === 0 ? 'wolne' : desks === 0 ? <span className="warning-text">nikogo nie ma – w kolejce {queue.length}</span> : <>robi {queue.slice(0, desks).join(', ')}{queue.length > desks && <> · w kolejce {queue.slice(desks).join(', ')}</>}</>}
       </p>
+    </>
+  );
+
+  if (board) {
+    const closed = new Set(snapshot.closedDocks);
+    const docksOf = (k: Dock['kind']) => world.layout.docks.filter((d) => d.kind === k).sort((x, y) => x.number - y.number);
+    const empty = (d: Dock) => (
+      <li key={d.id} className={`dock-empty${closed.has(d.id) ? ' is-closed' : ''}`}>
+        <strong>{d.id}</strong>
+        <span className="muted">{closed.has(d.id) ? 'zamknięty' : (world.locations[d.id]?.palletIds.length ?? 0) > 0 ? 'bez TIR-a, palety przy bramie' : 'wolny'}</span>
+      </li>
+    );
+    const column = (k: Dock['kind']) => {
+      const docks = docksOf(k);
+      const busy = k === 'inbound' ? inbound : outbound;
+      const taken = new Set(busy.map((x) => x.dockId));
+      return (
+        <section className="docks-col">
+          <h5 className={`docks-divider ${k === 'inbound' ? 'docks-pz' : 'docks-wz'}`}>
+            {k === 'inbound' ? 'Doki PZ – przyjęcia' : 'Doki WZ – wysyłki'} · zajęte {docks.filter((d) => taken.has(d.id)).length} z {docks.length}
+          </h5>
+          <div className="docks-col-scroll">
+            <ul className="appointments docks-list">
+              {docks.flatMap((d) => {
+                if (k === 'inbound') {
+                  const here = inbound.filter((a) => a.dockId === d.id);
+                  return here.length ? here.map(inboundCard) : [empty(d)];
+                }
+                const here = outbound.filter((r) => r.dockId === d.id);
+                return here.length ? here.map(routeCard) : [empty(d)];
+              })}
+            </ul>
+          </div>
+        </section>
+      );
+    };
+    return (
+      <div className="docks-board">
+        {summary}
+        <div className="docks-columns">
+          {column('inbound')}
+          {column('outbound')}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      {!dockId && <h4>Doki</h4>}
+      {summary}
       {/* Dwie stałe sekcje z wyraźnym nagłówkiem – przy szybkim przewijaniu widać, gdzie zaczynają się WZ. */}
       {kind !== 'outbound' && (
         <>

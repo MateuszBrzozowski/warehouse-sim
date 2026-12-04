@@ -3,6 +3,7 @@
 // (wprawa, suma pracy, aleje). Aleje zaznacza się kliknięciem (Shift – zakres, nagłówek – grupa),
 // a kompletatorowi daje „Przypisz” / zabiera „Zabierz”.
 
+import { useEffect } from 'react';
 import type { Equipment, Task } from '../sim/model/types';
 import { formatClock } from '../sim/time';
 import { AISLE_KP_MAX, AISLE_PICKER_LIMIT, AISLE_RT_LIMIT, AISLE_RT_MAX, aislesOf, describeAisles, groupAisles, groupOfAisle, legWorkSeconds, PICK_SUBZONES } from '../sim/wms/pickZones';
@@ -65,6 +66,12 @@ export function PickingApp() {
   const aisleSort = useTabletStore((s) => s.aisleSort);
   const aisleOrder = useTabletStore((s) => s.aisleOrder);
   const sortAisles = useTabletStore((s) => s.sortAisles);
+  const focusAisle = useTabletStore((s) => s.focusAisle);
+  // Klik w aleję na mapie: przewiń listę do niej (po animacji otwarcia już stoi na miejscu).
+  useEffect(() => {
+    if (!focusAisle) return;
+    document.getElementById(`aisle-row-${focusAisle.aisle}`)?.scrollIntoView({ block: 'center' });
+  }, [focusAisle]);
   if (!snapshot || !world) return <p className="muted">Generowanie magazynu…</p>;
 
   const forecast = snapshot.pickForecast;
@@ -96,6 +103,8 @@ export function PickingApp() {
     if (t.aisle) add(t.aisle, t.picks ?? [], t.status === 'inProgress');
     for (const leg of t.legs ?? []) add(leg.aisle, leg.picks, false);
   }
+  // Dobrania (kompletator zastał pustą półkę, towar już jest): idą w alei przed resztą.
+  const topUps = tasks.filter((t) => t.type === 'pick' && t.topUp && t.status === 'open').sort((a, b) => b.priority - a.priority);
 
   // Kto ma aleję (tylko wózki z człowiekiem pracują).
   const who = new Map<string, Equipment[]>();
@@ -283,6 +292,7 @@ export function PickingApp() {
                     return (
                       <div
                         key={a}
+                        id={`aisle-row-${a}`}
                         className={`aisle-row${selectedSet.has(a) ? ' is-selected' : ''}${alarm ? ' is-alarm' : ''}${!s ? ' is-empty' : ''}`}
                         onClick={(ev) => clickAisle(a, ev.shiftKey, visibleAisles)}
                         onMouseDown={(ev) => ev.shiftKey && ev.preventDefault()}
@@ -347,6 +357,30 @@ export function PickingApp() {
                 {kpSort === o.id && (kpFlipped ? ' ▲' : ' ▼')}
               </button>
             ))}
+          </div>
+          {/* Dobrania – stała wysokość, własne przewijanie; pusta lista też stoi („Nic nie czeka”). */}
+          <div className="topup-box">
+            <div className="topup-head">
+              <strong>Dobrania ({topUps.length})</strong>
+              <span className="muted"> – idą w alei przed resztą; klik zaznacza aleję</span>
+            </div>
+            <div className="topup-list">
+              {topUps.length === 0 && <p className="muted">Nic nie czeka na dobranie.</p>}
+              {topUps.map((t) => {
+                const rid = t.orderId ? routeIdOfOrder.get(t.orderId) : undefined;
+                const r = rid ? routeById.get(rid) : undefined;
+                const cartons = (t.picks ?? []).reduce((s, p) => s + p.cartons, 0);
+                const none = !!t.aisle && !who.get(t.aisle)?.length;
+                return (
+                  <div key={t.id} className={`topup-row${none ? ' is-alarm' : ''}`} onClick={() => t.aisle && setSelectedAisles([t.aisle])}>
+                    <strong>{t.aisle ?? '?'}</strong>
+                    <span className="num">{cartons} kart.</span>
+                    <span className={`one-line${r && r.cutoff < snapshot.time ? ' warning-text' : ' muted'}`}>{r ? `trasa ${r.id}, cut-off ${hhmm(r.cutoff)}` : ''}</span>
+                    <span className={none ? 'warning-text' : 'muted'}>{none ? 'nikt nie przypisany' : (who.get(t.aisle!) ?? []).map((e) => e.id).join(', ')}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
           <div className="picking-scroll">
             {ordered.map((e) => {

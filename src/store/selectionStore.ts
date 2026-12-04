@@ -7,7 +7,7 @@ import { formatAddress, formatBayId, isLocationAddress, parseAddress } from '../
 import { useSimStore } from './simStore';
 
 export type GoToResult = 'ok' | 'invalid' | 'notFound';
-export type PanelTab = 'location' | 'sku' | 'yard' | 'reach' | 'pickers' | 'office' | 'inbound' | 'outbound' | 'people' | 'results';
+export type PanelTab = 'location' | 'sku' | 'yard' | 'reach' | 'office' | 'inbound' | 'outbound' | 'people' | 'results';
 
 /** Prośba o wycentrowanie widoku; seq rośnie, żeby ponowne „Idź do” też działało. */
 export type FocusRequest = { seq: number } & ({ bayId: Id } | { x: number; y: number });
@@ -33,8 +33,6 @@ interface SelectionStore {
   selectedLocationId: Id | null;
   selectedSkuId: Id | null;
   selectedVehicleId: Id | null;
-  /** Podstrefa kompletacji kliknięta na planie (okienko: kto tam pracuje). */
-  selectedSubzone: string | null;
   /** TIR (awizacja) zaznaczony na placu albo w zakładce Przyjęcia. */
   selectedAppointmentId: Id | null;
   /** Trasa rozwinięta w zakładce Wysyłki (klik w trasę albo w jej TIR-a na placu). */
@@ -58,7 +56,6 @@ interface SelectionStore {
   selectLocation: (locationId: Id | null) => void;
   selectSku: (skuId: Id | null) => void;
   selectVehicle: (vehicleId: Id | null) => void;
-  selectSubzone: (subzone: string | null) => void;
   selectAppointment: (appointmentId: Id | null) => void;
   selectRoute: (routeId: Id | null) => void;
   focusPoint: (x: number, y: number) => void;
@@ -89,7 +86,6 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
   selectedLocationId: null,
   selectedSkuId: null,
   selectedVehicleId: null,
-  selectedSubzone: null,
   selectedAppointmentId: null,
   moveSourcePalletId: null,
   selectedRouteId: null,
@@ -119,7 +115,6 @@ export const useSelectionStore = create<SelectionStore>((set, get) => ({
 
   selectVehicle: (vehicleId) => set({ selectedVehicleId: vehicleId }),
 
-  selectSubzone: (subzone) => set({ selectedSubzone: subzone }),
 
   selectAppointment: (appointmentId) =>
     set(appointmentId ? { selectedAppointmentId: appointmentId, panelTab: 'inbound' } : { selectedAppointmentId: null }),

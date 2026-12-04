@@ -80,7 +80,7 @@ export function noticeIdlePickers(world: WorldState, changes: ChangeTracker, tol
     const zones = describeAisles(aislesOf(eq));
     if (told.get(eq.id) === zones) continue;
     told.set(eq.id, zones);
-    changes.notice(`${eq.id}: brak pracy w ${zones}. Przerzuć go w zakładce „Wózki KP”.`);
+    changes.notice(`${eq.id}: brak pracy w ${zones}. Przerzuć go w tablecie (T) – „Kompletacja”.`);
   }
 }
 

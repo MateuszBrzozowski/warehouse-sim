@@ -5,7 +5,8 @@
 // Sterowanie: kółko – zoom do kursora; przytrzymane kółko – przesuwanie;
 // lewy klik – zaznaczenie gniazda albo wózka.
 
-import { PICK_SUBZONES } from '../sim/wms/pickZones';
+import { groupOfAisle, PICK_SUBZONES } from '../sim/wms/pickZones';
+import { aisleLanes } from '../sim/pathing/aisles';
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import type { Equipment, Id, InboundAppointment, Layout, RackBay, Route, YardTruck } from '../sim/model/types';
 import { drawPosition, sampleMotion } from '../sim/movement/motion';
@@ -52,7 +53,8 @@ export interface HallRendererOptions {
   /** Klik w TIR-a: id awizacji (dostawa) albo trasy (wysyłka). */
   onTruckClick: (truckId: Id) => void;
   /** Klik w podstrefę kompletacji (alejka albo podpis, nie gniazdo). */
-  onSubzoneClick?: (subzone: string) => void;
+  /** Klik w aleję kompletacji (`aisle`) albo w podpis grupy alej (`group`) – otwiera tablet. */
+  onPickAreaClick?: (hit: { aisle: string } | { group: string }) => void;
   /** Klik w dok (kwadrat PZ albo WZ przy ścianie): id doku i miejsce kliknięcia na ekranie. */
   onDockClick?: (dockId: Id, sx: number, sy: number) => void;
   /** Klik w biuro (obszar „Biuro i socjal”): miejsce kliknięcia na ekranie. */
@@ -872,6 +874,23 @@ export class HallRenderer {
     return out;
   }
 
+  /** Aleja kompletacji pod punktem ekranu: najbliższa oś alei do 3 m, wzdłuż między jej końcami. */
+  private pickAisleAt(sx: number, sy: number): string | null {
+    if (!this.layout) return null;
+    const { x, y } = this.camera.screenToWorld(sx, sy);
+    // Najbliższa oś alei (gniazda mają pierwszeństwo, więc tu trafia klik w alejkę albo jej brzeg).
+    let best: string | null = null;
+    let bestDy = 3;
+    for (const a of aisleLanes(this.layout)) {
+      const dy = Math.abs(y - a.y);
+      if (dy < bestDy && x >= a.x1 && x <= a.x2 && groupOfAisle(a.key)) {
+        best = a.key;
+        bestDy = dy;
+      }
+    }
+    return best;
+  }
+
   /** Podstrefa pod punktem ekranu (kliknięcie w alejkę albo podpis – nie w gniazdo). */
   private subzoneAt(sx: number, sy: number): string | null {
     const p = this.camera.screenToWorld(sx, sy);
@@ -1249,8 +1268,10 @@ export class HallRenderer {
           else {
             // Gniazdo ma pierwszeństwo; poza gniazdem (alejka, podpis) – podstrefa kompletacji.
             const bay = this.bayAt(p.x, p.y);
-            const sub = bay || !this.showSubzones ? null : this.subzoneAt(p.x, p.y);
-            if (sub && this.options.onSubzoneClick) this.options.onSubzoneClick(sub);
+            const aisle = bay ? null : this.pickAisleAt(p.x, p.y);
+            const sub = bay || aisle || !this.showSubzones ? null : this.subzoneAt(p.x, p.y);
+            if (aisle && this.options.onPickAreaClick) this.options.onPickAreaClick({ aisle });
+            else if (sub && this.options.onPickAreaClick) this.options.onPickAreaClick({ group: sub });
             else this.options.onBayClick(bay?.id ?? null);
           }
         }

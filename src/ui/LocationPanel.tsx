@@ -15,7 +15,6 @@ import { OutboundTab } from './OutboundTab';
 import { PeopleTab } from './PeopleTab';
 import { ResultsTab } from './ResultsTab';
 import { OfficePanel } from './OfficePanel';
-import { PickerTab } from './PickerTab';
 import { ReachTab } from './ReachTab';
 import { YardTab } from './YardTab';
 import './LocationPanel.css';
@@ -59,9 +58,6 @@ export function LocationPanel() {
         <button type="button" className={tab === 'reach' ? 'is-active' : undefined} onClick={() => setTab('reach')} title="Reach trucki: uzupełnianie i kolejka uzupełnień">
           Wózki RT
         </button>
-        <button type="button" className={tab === 'pickers' ? 'is-active' : undefined} onClick={() => setTab('pickers')} title="Wózki kompletacyjne: podstrefy i dobrania">
-          Wózki KP
-        </button>
         <button type="button" className={tab === 'office' ? 'is-active' : undefined} onClick={() => setTab('office')}>
           Biuro
         </button>
@@ -78,7 +74,7 @@ export function LocationPanel() {
           Wyniki
         </button>
       </nav>
-      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'yard' ? <YardTab /> : tab === 'reach' ? <ReachTab /> : tab === 'pickers' ? <PickerTab /> : tab === 'office' ? <OfficePanel /> : tab === 'inbound' ? <InboundTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
+      {tab === 'location' ? <LocationTab /> : tab === 'sku' ? <SkuTab /> : tab === 'yard' ? <YardTab /> : tab === 'reach' ? <ReachTab /> : tab === 'office' ? <OfficePanel /> : tab === 'inbound' ? <InboundTab /> : tab === 'outbound' ? <OutboundTab /> : tab === 'people' ? <PeopleTab /> : <ResultsTab />}
     </aside>
   );
 }

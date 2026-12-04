@@ -168,3 +168,75 @@
 .tablet-app-body:has(> .picking-app) {
   overflow: hidden;
 }
+
+/* --- Aplikacja „Doki”: dwie kolumny (PZ, WZ), każda przewija się sama --- */
+
+.tablet-app-body:has(> .docks-app) {
+  overflow: hidden;
+}
+
+.docks-app {
+  height: 100%;
+}
+
+.docks-app .docks-board {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.docks-app .summary-line {
+  margin: 0 0 4px;
+  font-size: 13px;
+}
+
+.docks-app .docks-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  margin-top: 6px;
+}
+
+.docks-app .docks-col {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.docks-app .docks-divider {
+  margin: 0 0 6px;
+}
+
+.docks-app .docks-col-scroll {
+  flex: 1;
+  min-height: 0;
+  padding-right: 4px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.docks-app .appointments {
+  gap: 6px;
+}
+
+.docks-app .appointments > li > button {
+  font-size: 13px;
+}
+
+.docks-app .dock-empty {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.docks-app .dock-empty.is-closed {
+  opacity: 0.55;
+}
