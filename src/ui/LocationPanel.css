@@ -1820,6 +1820,13 @@ button.small:disabled {
   background: color-mix(in srgb, #e0892b 22%, transparent);
 }
 
+/* Uzupełnia, ale bez pracy (5.12): przerywana ramka – można go wziąć, nic mu się nie zabiera. */
+.yard-tab .assign button.is-repl-idle {
+  border-color: #e0892b;
+  border-style: dashed;
+  background: transparent;
+}
+
 .yard-tab .assign button.is-other {
   border-color: var(--muted);
   background: color-mix(in srgb, var(--muted) 22%, transparent);
@@ -1862,6 +1869,11 @@ button.small:disabled {
 .yard-tab .rt-legend .is-replenishing::before {
   border-color: #e0892b;
   background: color-mix(in srgb, #e0892b 35%, transparent);
+}
+
+.yard-tab .rt-legend .is-repl-idle::before {
+  border-color: #e0892b;
+  border-style: dashed;
 }
 
 .yard-tab .rt-legend .is-other::before {

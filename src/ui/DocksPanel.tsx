@@ -6,6 +6,8 @@ import type { Dock, Equipment, Id, InboundAppointment, Route, Task, Worker } fro
 
 const NO_WORKERS: Worker[] = [];
 import { hasPalletsToPutAway } from '../sim/systems/putawayManual';
+import { coversWork } from '../sim/systems/replenishManual';
+import type { ReplenishItem } from '../sim/wms/replenishQueue';
 import type { PaperworkPlace } from '../sim/systems/paperwork';
 import { deskFinishTimes } from '../sim/systems/paperwork';
 import { truckPlate } from '../sim/plates';
@@ -151,7 +153,10 @@ function rtJobOf(e: Equipment, tasks: Task[]): string {
  * Reach trucki przy dostawie (etap 10b): klik w wolny albo zajęty – „rozlokuj tę dostawę”
  * (zajęty kończy bieżącą paletę), klik w przydzielony tu – „odwołaj”.
  */
-function ReachTruckButtons({ rts, tasks, workers, appointmentId, onPick, onStop, off = false }: { rts: Equipment[]; tasks: Task[]; workers: Worker[]; appointmentId: Id; onPick: (id: Id) => void; onStop: (id: Id) => void; off?: boolean }) {
+function ReachTruckButtons({ rts, tasks, workers, queue, appointmentId, onPick, onStop, off = false }: { rts: Equipment[]; tasks: Task[]; workers: Worker[]; queue: ReplenishItem[]; appointmentId: Id; onPick: (id: Id) => void; onStop: (id: Id) => void; off?: boolean }) {
+  // Uzupełnia, ale teraz nic nie wiezie i w jego alejach nic nie czeka (5.12, gracz): można go wziąć
+  // do rozlokowania bez zabierania pracy – po dostawie wraca do uzupełniania.
+  const replIdle = (e: Equipment) => !!e.replenishing && !e.taskId && !queue.some((i) => i.status === 'open' && !i.held && coversWork(e, i.type, i.aisle));
   return (
     <>
       <div className={`assign tiles${off ? ' is-off' : ''}`}>
@@ -161,14 +166,15 @@ function ReachTruckButtons({ rts, tasks, workers, appointmentId, onPick, onStop,
           const job = rtJobOf(e, tasks);
           const leaving = !!workers.find((w) => w.id === e.operatorId)?.leaving;
           // Kolor mówi, skąd zabierasz wózek: wolny, z uzupełniania (z alejami), z innej dostawy.
-          const state = here ? 'is-active' : !e.operatorId ? undefined : e.replenishing ? 'is-replenishing' : e.putawayAppointmentId ? 'is-other' : job === 'wolny' ? 'is-free' : 'is-other';
+          const idleRepl = replIdle(e);
+          const state = here ? 'is-active' : !e.operatorId ? undefined : idleRepl ? 'is-repl-idle' : e.replenishing ? 'is-replenishing' : e.putawayAppointmentId ? 'is-other' : job === 'wolny' ? 'is-free' : 'is-other';
           return (
             <button
               key={e.id}
               type="button"
               className={state}
               disabled={!e.operatorId || (off && !here)}
-              title={!e.operatorId ? 'Nikt na nim nie siedzi' : leaving ? `Operator kończy zmianę – ${job === 'wolny' ? 'zjeżdża na postój' : `dokańcza: ${job}, potem zjeżdża na postój`}` : here ? `${job} – kliknij, żeby odwołać go z rozlokowania (dokończy bieżącą paletę)` : job === 'wolny' ? 'Wolny' : `Teraz: ${job} – dokończy bieżącą paletę i przejdzie tutaj`}
+              title={!e.operatorId ? 'Nikt na nim nie siedzi' : leaving ? `Operator kończy zmianę – ${job === 'wolny' ? 'zjeżdża na postój' : `dokańcza: ${job}, potem zjeżdża na postój`}` : here ? `${job} – kliknij, żeby odwołać go z rozlokowania (dokończy bieżącą paletę)` : idleRepl ? `${job} – teraz bez pracy w jego alejach; po rozlokowaniu wróci do uzupełniania` : job === 'wolny' ? 'Wolny' : `Teraz: ${job} – dokończy bieżącą paletę i przejdzie tutaj`}
               onClick={() => (here ? onStop(e.id) : onPick(e.id))}
             >
               <span className="tile-id">
@@ -185,7 +191,7 @@ function ReachTruckButtons({ rts, tasks, workers, appointmentId, onPick, onStop,
                   : here
                     ? 'ta dostawa'
                     : e.replenishing
-                      ? rtAislesText(e.replenishAisles)
+                      ? `${rtAislesText(e.replenishAisles)} · ${idleRepl ? 'bez pracy' : 'wiezie'}`
                       : e.putawayAppointmentId
                         ? `dostawa ${e.putawayAppointmentId}`
                         : job === 'wolny'
@@ -199,7 +205,8 @@ function ReachTruckButtons({ rts, tasks, workers, appointmentId, onPick, onStop,
       <div className="rt-legend">
         <span className="is-free">wolny</span>
         <span className="is-active">ta dostawa</span>
-        <span className="is-replenishing">uzupełnia (aleje)</span>
+        <span className="is-replenishing">uzupełnia – wiezie</span>
+        <span className="is-repl-idle">uzupełnia – bez pracy (weź śmiało)</span>
         <span className="is-other">inna dostawa / inne zadanie</span>
       </div>
     </>
@@ -389,7 +396,7 @@ export function DocksPanel({ dockId, board = false }: { dockId?: Id; board?: boo
           />
         )}
         {manualPutaway && !arriving && (
-          <ReachTruckButtons rts={rts} tasks={tasks} workers={workers} appointmentId={a.id} off={!putawayOpen} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
+          <ReachTruckButtons rts={rts} tasks={tasks} workers={workers} queue={snapshot.replenishQueue} appointmentId={a.id} off={!putawayOpen} onPick={(id) => startPutaway(a.id, id)} onStop={stopPutaway} />
         )}
         {!gone && <TruckTimes t={{ kind: 'inbound', a }} now={now} />}
         {waitDocs && (
