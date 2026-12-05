@@ -79,6 +79,7 @@
   border-color: var(--accent);
 }
 
+.picking-app button.is-off,
 .picking-app button:disabled {
   opacity: 0.4;
   cursor: default;
@@ -375,6 +376,24 @@
   color: var(--muted);
 }
 
+/* Pierwsza linia pozycji jako tabela (5.12): stałe kolumny, trasa zawsze w tym samym miejscu i cała. */
+.rt-queue-row .row.rt-queue-main {
+  display: grid;
+  grid-template-columns: 46px 64px 40px minmax(0, 1fr) 104px;
+}
+
+.rt-queue-main > * {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.rt-queue-row .rt-route {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 .rt-queue-actions {
   display: flex;
   align-items: center;
@@ -549,4 +568,34 @@
 .rt-later {
   color: #e08a2c;
   font-weight: 600;
+}
+
+/* Pasek stanu nad listą wózków (5.12): komórki „podpis nad liczbą”, stojące z numerów – klik przewija do karty. */
+.fleet-tally {
+  gap: 14px;
+}
+
+.fleet-tally .tally-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+  flex: none;
+}
+
+.fleet-tally .tally-cell small {
+  font-size: 10px;
+  color: var(--muted);
+}
+
+.fleet-tally .tally-cell.warning-text small {
+  color: inherit;
+}
+
+.fleet-tally .fleet-tally-idle {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
 }

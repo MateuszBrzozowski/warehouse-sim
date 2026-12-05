@@ -1,7 +1,8 @@
 // Aplikacja „Kompletacja” w tablecie (4.12, zasady „aleje zamiast podstref”): po lewej aleje
 // pod grupami (praca, P&D, kto przypisany; czerwona – praca bez nikogo), po prawej kompletatorzy
 // (wprawa, suma pracy, aleje). Aleje zaznacza się kliknięciem (Ctrl – kilka, Shift – zakres, nagłówek – grupa),
-// a kompletatorowi daje „Przypisz” / zabiera „Zabierz”.
+// a kompletatorowi daje „Przypisz” / zabiera „Zabierz”. „Jedno zadanie” (5.12, gracz) wysyła wolnego KP
+// po jedną część palety do zaznaczonej alei – potem sam wraca do swoich.
 
 import { useEffect } from 'react';
 import type { Equipment, Task } from '../sim/model/types';
@@ -13,6 +14,7 @@ import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { type AisleSort, type KpSort, useTabletStore } from '../store/tabletStore';
 import { Count } from './Count';
+import { cardId, FleetTally, tallyKind } from './FleetTally';
 import { handoverIdsByAisle } from './handovers';
 import './PickingApp.css';
 
@@ -55,6 +57,7 @@ export function PickingApp() {
   const routes = useSimStore((s) => s.routes);
   const orders = useSimStore((s) => s.orders);
   const setPickZone = useSimStore((s) => s.setPickZone);
+  const setOneTask = useSimStore((s) => s.setOneTask);
   const setAisleLimits = useSimStore((s) => s.setAisleLimits);
   const followVehicle = useSelectionStore((s) => s.followVehicle);
   const selected = useTabletStore((s) => s.selectedAisles);
@@ -122,11 +125,13 @@ export function PickingApp() {
   // Kto ma aleję (tylko wózki z człowiekiem pracują).
   const who = new Map<string, Equipment[]>();
   for (const e of staffed)
-    for (const a of aislesOf(e)) {
+    for (const a of e.oneTask ? [...aislesOf(e), e.oneTask.aisle] : aislesOf(e)) {
       const list = who.get(a);
       if (list) list.push(e);
       else who.set(a, [e]);
     }
+  // Nazwa KP w alei – na „jedno zadanie” z dopiskiem.
+  const whoName = (e: Equipment, a: string) => (e.oneTask?.aisle === a ? `${e.id} (1 zad.)` : e.id);
   const nobody = PICK_SUBZONES.flatMap((g) => groupAisles(g.id)).filter((a) => (stats.get(a)?.work ?? 0) > 0 && !who.get(a)?.length);
 
   // Reach trucki przy alejach (zakładka „Wózki RT”): kto ją ma i czy czeka tam pilne uzupełnienie bez RT.
@@ -170,6 +175,10 @@ export function PickingApp() {
     if (op?.state === 'break') return { text: op.breakUntil ? `przerwa do ${hhmm(op.breakUntil)}` : 'idzie na przerwę', alarm: false };
     if (op?.leaving) return { text: 'kończy zmianę', alarm: false };
     if (op && op.pendingStation !== undefined) return { text: 'przesiada się na inne stanowisko', alarm: false };
+    if (e.oneTask) {
+      const why = e.idleReason && e.idleReason !== 'brak pracy' ? ` – czeka: ${e.idleReason}` : '';
+      return { text: `jedno zadanie w ${e.oneTask.aisle}${why || ' – jedzie po paletę'}, potem wraca do swoich alej`, alarm: false };
+    }
     if (aisles.length === 0) return { text: 'stoi – nie ma alej, daj mu aleje', alarm: true };
     // Przyczyna od dyspozytora WMS (np. pełne P&D następnej alei albo komplet KP w alei).
     if (e.idleReason && e.idleReason !== 'brak pracy') return { text: `stoi – ${e.idleReason}`, alarm: true };
@@ -191,6 +200,18 @@ export function PickingApp() {
     // Po przypisaniu zaznaczenie się czyści (4.12, gracz): zwykle wybiera się aleje dla jednego KP i szuka dalej.
     setSelectedAisles([]);
     if (full.length) useSimStore.setState({ notice: { id: Date.now(), level: 'error', text: `${e.id}: pominięte ${describeAisles(full)} – komplet KP (limit alei).` } });
+  };
+  // „Jedno zadanie”: tylko wolny KP i jedna zaznaczona aleja, nie jego. Podpowiedź mówi od razu, czy jest tam praca do wzięcia.
+  const oneTaskCheck = (e: Equipment): { ok: boolean; title: string } => {
+    if (e.oneTask) return { ok: true, title: `Odwołaj jedno zadanie w ${e.oneTask.aisle} – wraca do swoich alej` };
+    if (!e.operatorId) return { ok: false, title: 'Bez człowieka' };
+    if (e.taskId) return { ok: false, title: 'Ma zadanie – jedno zadanie daje się wolnemu KP' };
+    if (selected.length !== 1) return { ok: false, title: 'Zaznacz jedną aleję – KP weźmie tam jedną część palety i wróci do swoich alej' };
+    const a = selected[0];
+    if (aislesOf(e).includes(a)) return { ok: false, title: `To jego aleja (${a})` };
+    if ((who.get(a)?.length ?? 0) >= kpLim(a)) return { ok: false, title: `${a}: komplet KP (limit alei)` };
+    if (!takeNow.has(a)) return { ok: false, title: heldNow.has(a) ? `${a}: palety wstrzymane (trasa wstrzymana)` : `${a}: nic teraz nie czeka do wzięcia` };
+    return { ok: true, title: `Weź jedną część palety w ${a}, potem wróć do swoich alej. Jak nie weźmie w kilkanaście sekund – zrezygnuje i powie czemu.` };
   };
   const takeSelected = (e: Equipment) => {
     for (const a of selected) if (aislesOf(e).includes(a)) setPickZone(e.id, a);
@@ -378,7 +399,7 @@ export function PickingApp() {
                           {pd.length ? `${pdUsed}/${pd.length}` : '–'}
                         </span>
                         <span className={`who one-line${alarm ? ' warning-text' : here.length ? '' : ' muted'}`}>
-                          {here.length ? here.map((e) => e.id).join(', ') : alarm ? 'nikt – praca stoi' : 'nikt'}
+                          {here.length ? here.map((e) => whoName(e, a)).join(', ') : alarm ? 'nikt – praca stoi' : 'nikt'}
                         </span>
                         <span className="limit" onClick={(ev) => ev.stopPropagation()} title="Przypisanych KP / limit KP alei – ilu kompletatorów może mieć tę aleję">
                           <span className={here.length >= kpLim(a) ? 'warning-text' : 'muted'}>{here.length}/</span>
@@ -462,6 +483,7 @@ export function PickingApp() {
               })}
             </div>
           </div>
+          <FleetTally items={ordered.filter((e) => e.operatorId).map((e) => ({ id: e.id, kind: tallyKind(!!e.taskId, statusOf(e)) }))} />
           <div className="picking-scroll">
             {ordered.map((e) => {
               const w = e.operatorId ? workers.get(e.operatorId) : undefined;
@@ -472,8 +494,9 @@ export function PickingApp() {
               const canGive = !!e.operatorId && selected.some((a) => !mine.includes(a));
               const canTake = selected.some((a) => mine.includes(a));
               const leaving = !!w?.leaving;
+              const one = oneTaskCheck(e);
               return (
-                <div key={e.id} className={`kp-card${leaving ? ' is-leaving' : st.alarm ? ' is-alarm' : mine.length && e.operatorId ? ' is-working' : ''}`}>
+                <div key={e.id} id={cardId(e.id)} className={`kp-card${leaving ? ' is-leaving' : st.alarm ? ' is-alarm' : mine.length && e.operatorId ? ' is-working' : ''}`}>
                   <div className="row one-line">
                     <strong>{e.id}</strong>
                     <span className="one-line">{w ? w.name : <span className="muted">bez człowieka</span>}</span>
@@ -507,6 +530,23 @@ export function PickingApp() {
                         setSelectedAisles([]);
                       }} title="Zabierz mu zaznaczone aleje (inne zostają); dokończy bieżącą część palety">
                       Zabierz
+                    </button>
+                    <button
+                      type="button"
+                      aria-disabled={!one.ok}
+                      className={e.oneTask ? 'is-active' : !one.ok ? 'is-off' : undefined}
+                      onClick={() => {
+                        // Wyszarzony też da się kliknąć – mówi, czemu nie (podpowiedź na najechaniu łatwo przeoczyć).
+                        if (!one.ok) {
+                          useSimStore.setState({ notice: { id: Date.now(), level: 'error', text: `${e.id}: ${one.title}.` } });
+                          return;
+                        }
+                        setOneTask(e.id, e.oneTask ? null : selected[0]);
+                        if (!e.oneTask) setSelectedAisles([]);
+                      }}
+                      title={one.title}
+                    >
+                      Jedno zadanie
                     </button>
                     <button type="button" disabled={mine.length === 0} onClick={() => setSelectedAisles(mine)} title="Zaznacz na liście aleje przypisane temu KP – np. żeby dać te same aleje komuś jeszcze">
                       Zaznacz przypisane

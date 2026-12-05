@@ -41,6 +41,7 @@ export type SimCommand =
   | { type: 'resumeUnload'; appointmentId: Id }
   | { type: 'setVehicleRoles'; vehicleId: Id; roles: TaskType[] }
   | { type: 'setPickZone'; vehicleId: Id; zone: string | null }
+  | { type: 'setOneTask'; vehicleId: Id; aisle: string | null }
   | { type: 'setAisleLimits'; aisles: string[]; kp?: number; rt?: number }
   | { type: 'releaseWave'; waveId: Id }
   | { type: 'releaseRoute'; routeId: Id }

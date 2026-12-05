@@ -63,7 +63,7 @@ export function aislesWithWork(world: WorldState): Set<string> {
 
 /** Kompletator stoi bez pracy: ma aleje, nie ma zadania, a w jego alejach nic nie czeka. */
 export function pickerIdle(world: WorldState, eq: Equipment, work = aislesWithWork(world)): boolean {
-  return eq.type === 'orderPicker' && aislesOf(eq).length > 0 && !eq.taskId && manned(world, eq) && !aislesOf(eq).some((a) => work.has(a));
+  return eq.type === 'orderPicker' && aislesOf(eq).length > 0 && !eq.oneTask && !eq.taskId && manned(world, eq) && !aislesOf(eq).some((a) => work.has(a));
 }
 
 /** Komunikat „brak pracy w A-01…A-05” (raz, aż kompletator znowu coś weźmie albo dostanie inne aleje). */

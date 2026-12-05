@@ -8,7 +8,7 @@ import type { ForecastDay, OrderSummary, ProductProblem, SimCommand, SimEvent, S
 import { FORECAST_DAYS, forecastCartons, isShippingDay } from './worldgen/contract';
 import { readClock } from './time';
 import { noStockOf } from './wms/allocation';
-import { describeAisles, setAisleLimits, setPickZone } from './wms/pickZones';
+import { describeAisles, setAisleLimits, setOneTask, setPickZone } from './wms/pickZones';
 import { pickForecast, type PickForecast } from './wms/pickForecast';
 import { createDemoSystem } from './systems/demo';
 import { createEconomySystem, economySummary } from './economy/ledger';
@@ -434,6 +434,12 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
     case 'setPickZone': {
       if (!engine) break;
       const result = setPickZone(engine.world, cmd.vehicleId, cmd.zone);
+      if (!result.ok) send({ type: 'notice', level: 'error', text: result.reason });
+      break;
+    }
+    case 'setOneTask': {
+      if (!engine) break;
+      const result = setOneTask(engine.world, cmd.vehicleId, cmd.aisle);
       if (!result.ok) send({ type: 'notice', level: 'error', text: result.reason });
       break;
     }

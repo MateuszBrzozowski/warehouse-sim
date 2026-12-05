@@ -247,21 +247,58 @@ export function setAisles(eq: Equipment, aisles: string[]): void {
   else delete eq.pickAisles;
 }
 
-/** Ilu kompletatorów z człowiekiem ma przypisaną aleję (bez `except`). */
+/** Ilu kompletatorów z człowiekiem ma przypisaną aleję (bez `except`) – także na „jedno zadanie”. */
 export function pickersInAisle(world: WorldState, aisle: string, except?: Id): number {
   let n = 0;
   for (const e of Object.values(world.equipment)) {
     if (e.id === except || e.type !== 'orderPicker' || !manned(world, e)) continue;
-    if (aislesOf(e).includes(aisle)) n++;
+    if (aislesOf(e).includes(aisle) || e.oneTask?.aisle === aisle) n++;
   }
   return n;
 }
 
-/** Kompletator bierze tylko części palet ze swoich alej; bez alej – nie kompletuje. */
+/**
+ * Kompletator bierze tylko części palet ze swoich alej; bez alej – nie kompletuje.
+ * Na „jedno zadanie” – do startu tylko z tamtej alei.
+ */
 export function pickerFits(world: WorldState, eq: Equipment, task: Task): boolean {
   if (task.type !== 'pick') return true;
   const a = taskAisle(world, task);
+  if (eq.oneTask) return a === eq.oneTask.aisle;
   return !!a && aislesOf(eq).includes(a);
+}
+
+/** Ile sekund (czasu gry) kompletator na „jedno zadanie” czeka na pracę, zanim zrezygnuje. */
+export const ONE_TASK_WAIT_S = 15;
+
+/**
+ * „Jedno zadanie” (5.12, gracz): wolny kompletator jedzie wziąć jedną część palety w `aisle`, potem
+ * wraca do swoich alej; reach truck – jedno uzupełnienie albo pełną paletę z tej alei, potem wraca
+ * do swojej roboty (systems/replenishManual.ts). null odwołuje. U KP aleja liczy się do limitu KP,
+ * dopóki zadania nie weźmie.
+ */
+export function setOneTask(world: WorldState, vehicleId: Id, aisle: string | null): { ok: true } | { ok: false; reason: string } {
+  const eq = world.equipment[vehicleId];
+  if (!eq) return { ok: false, reason: 'Nie ma takiego wózka.' };
+  if (eq.type !== 'orderPicker' && eq.type !== 'reachTruck') return { ok: false, reason: 'Jedno zadanie w alei daje się wózkowi KP albo RT.' };
+  if (aisle === null) {
+    eq.oneTask = null;
+    return { ok: true };
+  }
+  if (!AISLE_ORDER.has(aisle)) return { ok: false, reason: `Nie ma alei ${aisle}.` };
+  if (!manned(world, eq)) return { ok: false, reason: `Na ${eq.id} nikt nie siedzi – posadź kogoś w zakładce „Ludzie”.` };
+  if (eq.taskId) return { ok: false, reason: `${eq.id} ma zadanie – jedno zadanie daje się wolnemu wózkowi.` };
+  if (eq.type === 'reachTruck') {
+    if (eq.putawayAppointmentId) return { ok: false, reason: `${eq.id} rozlokowuje dostawę ${eq.putawayAppointmentId}.` };
+    if (eq.replenishing && (eq.replenishAisles ?? []).includes(aisle)) return { ok: false, reason: `${eq.id} ma już aleję ${aisle}.` };
+    eq.oneTask = { aisle, since: world.time };
+    return { ok: true };
+  }
+  if (aislesOf(eq).includes(aisle)) return { ok: false, reason: `${eq.id} ma już aleję ${aisle}.` };
+  if (pickersInAisle(world, aisle, eq.id) >= kpLimit(world, aisle)) return { ok: false, reason: `${aisle}: komplet KP (limit alei).` };
+  eq.oneTask = { aisle, since: world.time };
+  eq.pickAislesManual = true;
+  return { ok: true };
 }
 
 /**

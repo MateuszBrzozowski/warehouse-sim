@@ -26,7 +26,13 @@ export const isReplenishWork = (t: { type: string }) => t.type === 'replenish' |
 
 /** Czy reach truck może wziąć to zadanie przy uzupełnianiu ręcznym (wołane w przydziale zadań). */
 export function replenishAllows(world: WorldState, eq: Equipment, task: Task): boolean {
-  if (!world.manual?.replenish || eq.type !== 'reachTruck') return true;
+  if (eq.type !== 'reachTruck') return true;
+  // „Jedno zadanie” (5.12): do startu tylko uzupełnienie albo pełna paleta z tamtej alei (albo polecenie gracza).
+  if (eq.oneTask) {
+    if (task.preferredVehicleId === eq.id) return true;
+    return isReplenishWork(task) && !task.held && replenishAisle(world, task) === eq.oneTask.aisle;
+  }
+  if (!world.manual?.replenish) return true;
   if (isReplenishWork(task)) {
     if (task.held) return false;
     if (task.preferredVehicleId) return true; // „Zrób teraz” – wskazany wózek, także bez roli

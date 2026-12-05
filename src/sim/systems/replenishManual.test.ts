@@ -7,6 +7,7 @@ import type { Location, Pallet, WorldState } from '../model/types';
 import { buildLayoutGraph } from '../pathing/graph';
 import { runUntil } from '../testing/inboundFixtures';
 import { replenishQueue } from '../wms/replenishQueue';
+import { ONE_TASK_WAIT_S, setOneTask } from '../wms/pickZones';
 import { createInitialWorld } from '../worldgen/world';
 import { createReplenishmentSystem } from './replenishment';
 import { bumpReplenish, holdReplenish, replenishAllows, replenishNow, setReplenishing } from './replenishManual';
@@ -73,6 +74,27 @@ describe('uzupełnianie ręcznie', () => {
     // Wózek z rolą nie bierze innej pracy automatu; wstrzymanej pozycji nikt nie bierze.
     expect(replenishAllows(world, rt, { ...task, type: 'move' })).toBe(false);
     expect(replenishAllows(world, rt, { ...task, held: true })).toBe(false);
+  });
+
+  it('jedno zadanie: RT bez roboty bierze jedną pozycję z alei i wraca; bez pracy w alei rezygnuje', () => {
+    const { world, engine } = setup();
+    const [loc] = slots(world, 'B', 1);
+    drain(world, loc);
+    for (let i = 0; i < 120; i++) engine.step();
+    expect(replTasks(world)[0].status).toBe('open');
+    const rt = world.equipment['RT-02'];
+    const aisle = `B-${String(loc.aisle).padStart(2, '0')}`;
+    // Pusta aleja – po chwili rezygnuje i mówi czemu.
+    expect(setOneTask(world, rt.id, 'C-03')).toEqual({ ok: true });
+    for (let i = 0; i < ONE_TASK_WAIT_S + 10 && rt.oneTask; i++) engine.step();
+    expect(rt.oneTask).toBeNull();
+    expect(engine.changes.takeNotices().some((n) => n.startsWith(`${rt.id} nie wziął zadania w C-03`))).toBe(true);
+    // Aleja z uzupełnieniem – bierze je, choć nie ma roli; potem nadal bez roboty.
+    expect(setOneTask(world, rt.id, aisle)).toEqual({ ok: true });
+    for (let i = 0; i < 30 && !rt.taskId; i++) engine.step();
+    expect(world.tasks[rt.taskId!]?.type).toBe('replenish');
+    expect(rt.oneTask).toBeNull();
+    expect(rt.replenishing).toBeFalsy();
   });
 
   it('kolejka: „na początek” na górę, „wstrzymaj” – nikt nie weźmie, „zrób teraz” – wskazany wózek bez roli', () => {

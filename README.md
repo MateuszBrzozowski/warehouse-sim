@@ -4,7 +4,7 @@ Symulator dużego centrum dystrybucyjnego w przeglądarce. Grasz kierownikiem zm
 
 ![Hala magazynu w trakcie zmiany](docs/img/hala.png)
 
-> **Status: prototyp w rozwoju.** Symulacja działa od przyjęcia towaru do wysyłki. Gra startuje na pełnym ruchu: ok. 2000 palet na dobę na przyjęciu i tyle samo na wysyłce.
+> **Status: prototyp.** Symulacja działa od przyjęcia towaru do wysyłki. Gra startuje na pełnym ruchu: ok. 2000 palet na dobę na przyjęciu i tyle samo na wysyłce.
 
 ## Jak działa magazyn w grze
 

@@ -3,6 +3,7 @@
 // Zaznaczenie alej jest wspólne z „Kompletacją”: zaznaczasz aleje tam, przechodzisz tutaj i dajesz
 // je RT. RT ma rodzaj pracy (uzupełnianie, pełne palety) i aleje; bez alej jeździ po całej hali.
 // Rozlokowanie przydziela się w „Dokach” przy dostawie – tutaj tylko widać je na karcie.
+// „Jedno zadanie” (5.12, gracz): wolny RT bierze jedną pozycję z zaznaczonej alei i wraca do swojej roboty.
 
 import { useEffect, useState } from 'react';
 import type { Equipment, ReplenishWork, Task } from '../sim/model/types';
@@ -15,6 +16,7 @@ import { useSelectionStore } from '../store/selectionStore';
 import { useSimStore } from '../store/simStore';
 import { useTabletStore } from '../store/tabletStore';
 import { Count } from './Count';
+import { cardId, FleetTally, tallyKind } from './FleetTally';
 import { rtAislesText, rtSavedText } from './rtJob';
 import './PickingApp.css';
 
@@ -55,6 +57,7 @@ export function ReachApp() {
   const replenishNow = useSimStore((s) => s.replenishNow);
   const bumpReplenish = useSimStore((s) => s.bumpReplenish);
   const holdReplenish = useSimStore((s) => s.holdReplenish);
+  const setOneTask = useSimStore((s) => s.setOneTask);
   const followVehicle = useSelectionStore((s) => s.followVehicle);
   const selected = useTabletStore((s) => s.selectedAisles);
   const clickAisle = useTabletStore((s) => s.clickAisle);
@@ -111,6 +114,7 @@ export function ReachApp() {
   // Kto ma aleję: RT przypisane wprost (z robotą) i KP – do porównania, kto tam jeszcze jeździ.
   const rtWho = new Map<string, Equipment[]>();
   for (const e of replenishers) for (const a of e.replenishAisles ?? []) rtWho.set(a, [...(rtWho.get(a) ?? []), e]);
+  for (const e of staffed) if (e.oneTask) rtWho.set(e.oneTask.aisle, [...(rtWho.get(e.oneTask.aisle) ?? []), e]);
   const wholeHall = replenishers.filter((e) => (e.replenishAisles ?? []).length === 0);
   // Przypisani, ale teraz na rozlokowaniu (4.12, gracz): wrócą do tych alej po dostawie – pomarańczowo.
   const rtLater = new Map<string, Equipment[]>();
@@ -128,10 +132,28 @@ export function ReachApp() {
     if (workers.get(e.operatorId)?.leaving) return { text: doing ? `koniec zmiany – dokańcza: ${doing}, potem zjeżdża na postój` : 'koniec zmiany – zjeżdża na postój', alarm: false };
     if (e.putawayAppointmentId) return { text: doing ?? (e.idleReason && e.idleReason !== 'brak pracy' ? `czeka: ${e.idleReason}` : 'czeka na paletę do rozlokowania'), alarm: false };
     if (doing) return { text: doing, alarm: false };
+    if (e.oneTask) {
+      const why = e.idleReason && e.idleReason !== 'brak pracy' ? ` – czeka: ${e.idleReason}` : ' – jedzie po paletę';
+      return { text: `jedno zadanie w ${e.oneTask.aisle}${why}, potem wraca do swojej roboty`, alarm: false };
+    }
     if (!e.replenishing) return { text: 'wolny – czeka na robotę', alarm: manual };
     const mine = waiting.some((i) => !i.held && coversWork(e, i.type, i.aisle));
     if (!mine) return { text: 'brak pracy w jego alejach – przerzuć go', alarm: true };
     return { text: e.idleReason && e.idleReason !== 'brak pracy' ? `czeka: ${e.idleReason}` : 'jedzie po następną paletę', alarm: false };
+  };
+
+  // „Jedno zadanie”: wolny RT i jedna zaznaczona aleja, w której czeka uzupełnienie albo pełna paleta.
+  const oneTaskCheck = (e: Equipment): { ok: boolean; title: string } => {
+    if (e.oneTask) return { ok: true, title: `Odwołaj jedno zadanie w ${e.oneTask.aisle} – wraca do swojej roboty` };
+    if (!e.operatorId) return { ok: false, title: 'Bez człowieka' };
+    if (e.putawayAppointmentId) return { ok: false, title: `Rozlokowuje dostawę ${e.putawayAppointmentId}` };
+    if (e.taskId) return { ok: false, title: 'Ma zadanie – jedno zadanie daje się wolnemu RT' };
+    if (selected.length !== 1) return { ok: false, title: 'Zaznacz jedną aleję – RT weźmie tam jedną paletę i wróci do swojej roboty' };
+    const a = selected[0];
+    if (e.replenishing && (e.replenishAisles ?? []).includes(a)) return { ok: false, title: `To jego aleja (${a})` };
+    if (!waiting.some((i) => i.aisle === a && !i.held)) return { ok: false, title: `${a}: nic teraz nie czeka (uzupełnienie ani pełna paleta)` };
+    if ((stats.get(a)?.onTheWay ?? 0) >= rtLim(a)) return { ok: false, title: `${a}: pracuje już RT (limit RT alei) – poczeka albo zrezygnuje` };
+    return { ok: true, title: `Weź jedną paletę w ${a} (uzupełnienie albo pełną), potem wróć do swojej roboty. Jak nie weźmie w kilkanaście sekund – zrezygnuje i powie czemu.` };
   };
 
   const give = (e: Equipment) => {
@@ -174,15 +196,15 @@ export function ReachApp() {
     const lost = orphan(i);
     return (
       <div key={i.taskId} className={`rt-queue-row repl-${i.kind}${i.held ? ' is-held' : ''}${lost && i.kind === 'urgent' ? ' is-alarm' : ''}`} onClick={() => i.aisle && setSelectedAisles([i.aisle])}>
-        <div className="row one-line">
+        <div className="row rt-queue-main">
           <span className={`rt-type ${i.type === 'fullPallet' ? 'is-field' : 'is-shelf'}`} title={i.type === 'fullPallet' ? 'Pełna paleta z rezerwy prosto na pole trasy' : 'Uzupełnienie półki kompletacyjnej'}>
             {i.type === 'fullPallet' ? 'POLE' : 'PÓŁKA'}
           </span>
           <span className={`rt-kind${i.kind === 'urgent' ? ' warning-text' : ''}`}>{i.held ? 'wstrzymane' : i.bumped ? 'na początek' : i.type === 'fullPallet' ? 'dla trasy' : KIND_LABEL[i.kind]}</span>
           <strong>{i.aisle ?? '?'}</strong>
-          <span className="one-line">{sku?.name ?? i.palletId}</span>
-          <span className="gap" />
-          {i.routeId && i.cutoff !== null && <span className={late ? 'warning-text' : 'muted'}>trasa {i.routeId} {hhmm(i.cutoff)}</span>}
+          <span className="one-line rt-sku" title={sku?.name ?? i.palletId ?? undefined}>{sku?.name ?? i.palletId}</span>
+          {/* Trasa w stałej kolumnie z prawej, cała (5.12, gracz) – ucina się nazwa towaru. */}
+          <span className={`rt-route${late ? ' warning-text' : ' muted'}`}>{i.routeId && i.cutoff !== null ? `${i.routeId} ${hhmm(i.cutoff)}` : ''}</span>
         </div>
         <div className="row one-line">
           <span className="muted one-line">
@@ -322,7 +344,7 @@ export function ReachApp() {
                         <span className={`who one-line${alarm && !later.length ? ' warning-text' : ''}`}>
                           {here.length || later.length ? (
                             <>
-                              {here.map((e) => e.id).join(', ')}
+                              {here.map((e) => (e.oneTask?.aisle === a ? `${e.id} (1 zad.)` : e.id)).join(', ')}
                               {here.length > 0 && later.length > 0 && ', '}
                               {later.length > 0 && (
                                 <span className="rt-later" title={later.map((e) => `${e.id} rozlokowuje dostawę ${e.putawayAppointmentId} – wróci tutaj, jak skończy`).join(' · ')}>
@@ -396,6 +418,7 @@ export function ReachApp() {
               {selected.length ? 'Odwołaj wszystkich z zaznaczonych' : 'Odwołaj wszystkich'}
             </button>
           </div>
+          <FleetTally items={rts.filter((e) => e.operatorId).map((e) => ({ id: e.id, kind: tallyKind(!!e.taskId, statusOf(e)) }))} />
           <div className="picking-scroll">
             {rts.map((e) => {
               const w = e.operatorId ? workers.get(e.operatorId) : undefined;
@@ -406,8 +429,9 @@ export function ReachApp() {
               const canGive = !!e.operatorId && selected.some((a) => !job.aisles.includes(a));
               const canTake = selected.some((a) => job.aisles.includes(a));
               const hasJob = job.work.length > 0 || job.aisles.length > 0 || !!e.putawayAppointmentId;
+              const one = oneTaskCheck(e);
               return (
-                <div key={e.id} className={`kp-card${w?.leaving ? ' is-leaving' : st.alarm ? ' is-alarm' : e.replenishing || e.putawayAppointmentId ? ' is-working' : ''}`}>
+                <div key={e.id} id={cardId(e.id)} className={`kp-card${w?.leaving ? ' is-leaving' : st.alarm ? ' is-alarm' : e.replenishing || e.putawayAppointmentId ? ' is-working' : ''}`}>
                   <div className="row one-line">
                     <strong>{e.id}</strong>
                     <span className="one-line">{w ? w.name : <span className="muted">bez człowieka</span>}</span>
@@ -468,6 +492,22 @@ export function ReachApp() {
                         setSelectedAisles([]);
                       }} title="Zabierz mu zaznaczone aleje (inne zostają); bieżącą paletę dokończy">
                       Zabierz
+                    </button>
+                    <button
+                      type="button"
+                      aria-disabled={!one.ok}
+                      className={e.oneTask ? 'is-active' : !one.ok ? 'is-off' : undefined}
+                      onClick={() => {
+                        if (!one.ok) {
+                          useSimStore.setState({ notice: { id: Date.now(), level: 'error', text: `${e.id}: ${one.title}.` } });
+                          return;
+                        }
+                        setOneTask(e.id, e.oneTask ? null : selected[0]);
+                        if (!e.oneTask) setSelectedAisles([]);
+                      }}
+                      title={one.title}
+                    >
+                      Jedno zadanie
                     </button>
                     <button type="button" disabled={job.aisles.length === 0} onClick={() => setSelectedAisles(job.aisles)} title="Zaznacz na liście aleje tego RT">
                       Zaznacz przypisane

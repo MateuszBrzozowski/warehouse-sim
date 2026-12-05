@@ -546,6 +546,11 @@ export interface Equipment {
   pickAisles?: string[];
   /** Aleje dał gracz – automat ich nie zmienia. */
   pickAislesManual?: boolean;
+  /**
+   * „Jedno zadanie” (5.12, gracz): kompletator bierze jedną część palety w tej alei i wraca do
+   * swoich alej. Do startu bierze pracę tylko stąd; gdy nie weźmie w ONE_TASK_WAIT_S – rezygnuje.
+   */
+  oneTask?: { aisle: string; since: SimTime } | null;
   /** Pracownik na wózku (gdy świat wymaga obsady – WorldState.crewRequired). */
   operatorId?: Id | null;
 }

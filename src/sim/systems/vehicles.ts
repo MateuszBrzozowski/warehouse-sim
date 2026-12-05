@@ -39,7 +39,7 @@ import { formatBayId } from '../worldgen/address';
 import { cancelTask, createNextLeg, openTasks, refillsPickFace } from './tasks';
 import type { CommandResult } from './yard';
 import { doesTask, rolesFor } from '../wms/roles';
-import { freeHandoverFor, legsToAbsorb, legWorkSeconds, pickerFits, rtLimit, stopAisle, vehicleLimit, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
+import { freeHandoverFor, legsToAbsorb, legWorkSeconds, ONE_TASK_WAIT_S, pickerFits, rtLimit, stopAisle, vehicleLimit, ZONE_BALANCE_EVERY_S } from '../wms/pickZones';
 import { noticeIdlePickers, orderPickTasks, updatePickZones } from './pickManual';
 import { heldByRoutePause } from './outbound';
 import { markPickStart, recordPickPace } from '../wms/pickForecast';
@@ -272,6 +272,8 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
     startTask(world, graph, net, best, task, changes);
     if (best.taskId) {
       best.idleReason = null;
+      // „Jedno zadanie” wzięte – po nim wózek wraca do swoich alej (swojej roboty).
+      if (best.oneTask && (task.type === 'pick' || isReplenishWork(task))) best.oneTask = null;
       free.splice(free.indexOf(best), 1);
       mark(task);
     }
@@ -279,6 +281,18 @@ function assignTasks(world: WorldState, graph: Graph, net: CellNet, fleet: Equip
   }
   // Przyczyna postoju na karcie wózka (2.12): zamiast samego „Wolny” – dlaczego nie ma pracy.
   for (const eq of free) eq.idleReason = idleReasonOf(world, eq, blocked);
+  giveUpOneTask(world, free, changes);
+}
+
+/** „Jedno zadanie”, którego kompletator nie wziął w ONE_TASK_WAIT_S: rezygnuje i mówi graczowi czemu. */
+function giveUpOneTask(world: WorldState, free: Equipment[], changes: ChangeTracker): void {
+  for (const eq of free) {
+    const one = eq.oneTask;
+    if (!one || world.time - one.since < ONE_TASK_WAIT_S) continue;
+    const why = eq.idleReason && eq.idleReason !== 'brak pracy' ? eq.idleReason : `w ${one.aisle} nie ma teraz nic, co mógłby wziąć`;
+    eq.oneTask = null;
+    changes.notice(`${eq.id} nie wziął zadania w ${one.aisle} – ${why}. ${eq.type === 'reachTruck' ? 'Wraca do swojej roboty' : 'Wraca do swoich alej'}.`);
+  }
 }
 
 /**
@@ -311,7 +325,8 @@ function canTake(world: WorldState, eq: Equipment, task: Task): boolean {
   // tego samego TIR-a (2.12) – wtedy jeździ po palety, gdy nie sprawdza.
   if (eq.checkingAppointmentId && !(task.appointmentId && unloadsAndChecks(eq) && unloaderMayUnload(world, eq))) return false;
   // Role reach trucka są wyłączne; zadanie dla wskazanego wózka (gracz) je omija.
-  if (!task.preferredVehicleId && !doesTask(eq, task.type)) return false;
+  // „Jedno zadanie” w alei też je omija (RT bez roli uzupełniania – decyzja gracza).
+  if (!task.preferredVehicleId && !(eq.oneTask && isReplenishWork(task)) && !doesTask(eq, task.type)) return false;
   // Kompletator bierze tylko palety ze swojej strefy kompletacji.
   if (!pickerFits(world, eq, task)) return false;
   // Paleciak rozładowuje tylko TIR-a, do którego jest przypisany…
