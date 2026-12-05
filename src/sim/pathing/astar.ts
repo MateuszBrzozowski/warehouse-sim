@@ -72,7 +72,14 @@ function singleLanes(graph: Graph): SingleLanes {
     // na węźle styku z aleją – reguła „dojazd, nie przejazd” odcinała do nich dojazd z bliższego toru.
     if (t.twin === undefined || t.bay || t.aisleEnd) continue;
     const lane = Math.min(t.id, t.twin);
-    for (let i = 1; i < t.nodes.length; i++) s.edgeLane.set(`${t.nodes[i - 1]}:${t.nodes[i]}`, lane);
+    // Odcinek między dwoma węzłami innych dróg (przecięcie dwukierunkowej alei między jej pasami,
+    // np. WB-05 ↔ WZ-05 przez aleję przeładunkową) to skrzyżowanie, nie wjazd w pas. Bez tego PT
+    // wyjeżdżający z WB-05 nie mógł przeciąć alei i skręcić w górę do WZ-04 – objeżdżał bufor (5.12, gracz).
+    const onRoad = (n: number) => graph.adjacency[n].some((e) => !e.single);
+    for (let i = 1; i < t.nodes.length; i++) {
+      if (onRoad(t.nodes[i - 1]) && onRoad(t.nodes[i])) continue;
+      s.edgeLane.set(`${t.nodes[i - 1]}:${t.nodes[i]}`, lane);
+    }
     for (const n of t.nodes) if (graph.adjacency[n].every((e) => e.single)) s.inside.set(n, lane);
   }
   singleLanesCache.set(graph, s);
