@@ -201,6 +201,15 @@ export function createTraffic(graph: Graph): Traffic {
         if (mine(eq.id, c)) keep.push(c);
       }
       for (let j = 0; j < cur; j++) keep.push(...route[j].cells.filter((c) => mine(eq.id, c)));
+      // Pas przy doku przyjęć (5.12, zasada użytkownika): reach truck w pasie trzyma wszystko,
+      // co zajął od skrzyżowania do palety, aż z pasa wyjedzie – oddaje tylko skrzyżowanie.
+      // W pasie jest więc najwyżej jeden RT, a następny czeka przed skrzyżowaniem (kto pierwszy,
+      // ten pierwszy). Bez tego RT po wjeździe oddawał drogę za sobą, drugi RT ustawiał się
+      // za nim na skrzyżowaniu i ten w pasie nie miał którędy wyjechać (seed 5, „na czas”, 10:38).
+      if (eq.type === 'reachTruck') {
+        const track = dockLaneTrack(net, cellsAt(net, here.x, here.y, here.heading));
+        if (track !== undefined) for (const [c, h] of Object.entries(st.holder)) if (h === eq.id && dockLaneTrack(net, [c]) === track) keep.push(c);
+      }
       // Wjazd do grupy k tylko razem z grupą k+1 – jedno zgłoszenie, w całości albo wcale
       // (jak ustawienie drogi przebiegu na kolei). Kto nie dostał, oddaje to, czego jeszcze
       // nie przejechał – żeby dwa wózki nie trzymały nawzajem tego, czego potrzebuje drugi.
@@ -261,6 +270,32 @@ export function createTraffic(graph: Graph): Traffic {
     }
   };
   return { net, step };
+}
+
+const dockLanes = new WeakMap<CellNet, Set<number>>();
+
+/**
+ * Tor ślepego pasa przy doku (jeden tor w obie strony, skrzyżowanie tylko na jednym końcu –
+ * przyjęcia i wysyłki), na którego odcinku leży któraś z kratek; inaczej undefined. Zatoczki P&D,
+ * końcówki alej i przelotowe pasy WB się nie liczą.
+ */
+export function dockLaneTrack(net: CellNet, cells: CellId[]): number | undefined {
+  let set = dockLanes.get(net);
+  if (!set) {
+    set = new Set();
+    for (const t of net.graph.tracks) {
+      if (t.twin === undefined || t.twin < t.id || t.bay || t.aisleEnd) continue;
+      const segs = net.segs[t.id];
+      const ends = [segs[0], segs[segs.length - 1]].filter((s) => net.cells.get(s?.cell)?.kind === 'junction').length;
+      if (ends === 1 && segs.every((s) => !net.cells.get(s.cell)?.aisleKey)) set.add(t.id);
+    }
+    dockLanes.set(net, set);
+  }
+  for (const c of cells) {
+    const cell = net.cells.get(c);
+    if (cell?.kind === 'lane' && cell.single && cell.track !== undefined && set.has(cell.track)) return cell.track;
+  }
+  return undefined;
 }
 
 /**

@@ -10,7 +10,7 @@ import type { AisleLimit, Candidate, DayBook, Equipment, GateMode, Id, ManualCon
 import type { Speed } from './engine';
 
 export type SimCommand =
-  | { type: 'init'; seed: number; auto?: boolean; trafficScale?: number; fullCrew?: boolean }
+  | { type: 'init'; seed: number; auto?: boolean; trafficScale?: number; fullCrew?: boolean; waveMode?: WaveMode }
   | { type: 'setPaused'; paused: boolean }
   | { type: 'setSpeed'; speed: Speed }
   | { type: 'movePallet'; palletId: Id; toLocationId: Id; vehicleId?: Id }

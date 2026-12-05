@@ -204,6 +204,7 @@ self.onmessage = (event: MessageEvent<SimCommand>) => {
         world.manual = { palletTrucks: true, check: true, paperwork: true, putaway: true, replenish: true, picking: true, crew: true };
         world.waveMode = 'onTime'; // WMS puszcza trasy na czas; gracz zmienia limit albo przechodzi na ręczne
       }
+      if (cmd.waveMode) world.waveMode = cmd.waveMode; // ?fale=… – np. automat z trasami „na czas”, jak w próbach
       const graph = buildLayoutGraph(world.layout);
       // Kolejność podsystemów: zdarzenia i WMS (przyjęcia, wysyłki, uzupełnianie, demo tworzą zadania) → wózki → ekonomia.
       engine = new Engine(world, [

@@ -208,4 +208,6 @@ send({
   auto: params.has('debug'),
   trafficScale: Number.isFinite(scaleParam) && scaleParam > 0 ? scaleParam : 4,
   fullCrew: params.get('obsada') !== 'domyslna',
+  // ?fale=naczas / auto / reczne – start z danym puszczaniem tras (przy ?debug: odtworzenie prób na trasach „na czas”).
+  waveMode: ({ naczas: 'onTime', auto: 'auto', reczne: 'manual' } as const)[params.get('fale') ?? ''],
 });

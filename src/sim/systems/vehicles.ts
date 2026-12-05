@@ -589,7 +589,53 @@ function routeOut(world: WorldState, graph: Graph, net: CellNet, eq: Equipment, 
   const pos = eq.motion ? sampleMotion(eq.motion, t) : eq;
   const banned = bannedExit(world, net, eq, pos);
   const avoid = banned ? avoidCells(net, banned) : undefined;
+  const out = junctionExit(graph, net, eq, t);
+  if (out) {
+    const rest = findPath(graph, out.nodes[out.nodes.length - 1], to, undefined, pathOpts(eq));
+    if (rest) return { path: [...out.nodes, ...rest.slice(1)], start: out.start, heading: out.heading };
+  }
   return (avoid && routeFrom(graph, eq, t, to, avoid)) || routeFrom(graph, eq, t, to);
+}
+
+/**
+ * Nowy plan na skrzyżowaniu (5.12, zasada użytkownika): wózek najpierw z niego zjeżdża tak,
+ * jak planował – starą trasą do pierwszego węzła za kratką tego skrzyżowania – i dopiero stamtąd
+ * jedzie do nowego celu. Skrzyżowanie dostał na przejazd w starym kierunku; skręt z jego środka
+ * w zajęty pas blokował wyjazd z tego pasa (wolny RT-09 dostał paletę z PZ-16 w połowie
+ * skrzyżowania i stanął w nim, czekając na RT-06 w pasie; seed 5, „na czas”, 10:38).
+ * Zwraca węzły starej trasy do zjazdu (i punkt startu, gdy wózek jest między węzłami) albo null,
+ * gdy wózek nie jest na skrzyżowaniu.
+ */
+function junctionExit(graph: Graph, net: CellNet, eq: Equipment, t: SimTime): { nodes: number[]; start?: { x: number; y: number }; heading: number } | null {
+  const phases = eq.motion?.phases ?? [];
+  let i = eq.motionIndex;
+  while (phases[i] && phases[i].end <= t && phases[i + 1]) i++;
+  while (phases[i]?.kind === 'wait' && phases[i + 1]) i++;
+  const phase = phases[i];
+  if (phase?.kind !== 'drive' || !phase.points) return null;
+  const at = Math.max(t, phase.start);
+  const cut = interruptDrive(phase, at);
+  if (!cut) return null;
+  const heading = sampleMotion({ phases: [phase] }, at).heading;
+  const junctions = (x: number, y: number, h: number) => cellsAt(net, x, y, h).filter((c) => net.cells.get(c)?.kind === 'junction');
+  const current = new Set(junctions(cut.x, cut.y, heading));
+  if (current.size === 0) return null;
+  // Za tym skrzyżowaniem, na którym stoi – następny węzeł może już być kolejnym skrzyżowaniem
+  // (na alei głównej prawie każdy węzeł nim jest); do niego wózek zgłosi się normalnie.
+  const inJunction = (x: number, y: number, h: number) => junctions(x, y, h).some((c) => current.has(c));
+  const here = nodeAtPoint(graph, cut.x, cut.y);
+  const nodes: number[] = here !== undefined ? [here] : [];
+  let prev = { x: cut.x, y: cut.y };
+  for (const p of phase.points) {
+    if (p.t <= at + 1e-9) continue;
+    const node = nodeAtPoint(graph, p.x, p.y);
+    const h = Math.atan2(p.y - prev.y, p.x - prev.x);
+    prev = p;
+    if (node === undefined) continue;
+    if (nodes[nodes.length - 1] !== node) nodes.push(node);
+    if (!inJunction(p.x, p.y, h)) return here !== undefined ? { nodes, heading } : { nodes, start: { x: cut.x, y: cut.y }, heading };
+  }
+  return null;
 }
 
 /**
